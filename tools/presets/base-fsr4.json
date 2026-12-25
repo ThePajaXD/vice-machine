@@ -1,0 +1,25 @@
+{
+  "name": "base-fsr4",
+  "description": "PS5 Base 1440p VRR — ViceFX v1.1.2 FSR4-SOLIZ LITE (1080p->1440p) + FG X2 + Anti-Lag v3 + qualitylock",
+  "default_profile": "01_vicefx_fsr4_fg.txt",
+  "files": {
+    "/data/viceFx/preset_vice_machine.json": {
+      "profile": "base-fsr4",
+      "upscaler": "FSR4-SOLIZ LITE",
+      "internal_res": "1920x1080",
+      "output_res": "2560x1440",
+      "upscale_keep": true,
+      "framegen": "UNLOCK FG 120HZ X2",
+      "flags": [
+        "gens1",
+        "f4-fg",
+        "f5-nodyn",
+        "mvfg",
+        "antilag",
+        "patch-qualitylock",
+        "patch-weather-story",
+        "patch-noblur"
+      ]
+    }
+  }
+}

@@ -1,0 +1,54 @@
+name: Validate Vice Machine
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify clean-room policy (zero binaries in git)
+        run: |
+          BAD="$(git ls-files '*.elf' '*.bin' '*.payload' '*.pkg' '*.zip' '*.dat')"
+          if [ -n "$BAD" ]; then
+            echo "Clean-room violation — binary files tracked in git:"
+            echo "$BAD"
+            exit 1
+          fi
+
+      - name: Check bash syntax
+        run: |
+          bash -n webkit-installer/tools/download_deps.sh
+
+      - name: Check Python syntax & JSON schemas
+        run: |
+          python3 -m py_compile \
+            webkit-installer/tools/*.py \
+            tools/vice-sync \
+            tools/test_vice_sync.py
+          for j in \
+            webkit-installer/assets/param.json.template \
+            profiles/config.json \
+            tools/presets/*.json; do
+            python3 -m json.tool "$j" > /dev/null
+          done
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check webkit-installer/frontend/installer/installer.js
+          node --check webkit-installer/frontend/host/app.js
+          node --check webkit-installer/frontend/launcher/app.js
+
+      - name: Run WebKit isolation & vice-sync test suites
+        run: |
+          python3 webkit-installer/tools/test_build.py
+          python3 tools/test_vice_sync.py
+          python3 tools/vice-sync --list-presets

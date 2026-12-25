@@ -1,0 +1,19 @@
+{
+  "name": "pro-quality",
+  "description": "PS5 Pro — Quality-focused ViceFX FSR4 + VRR preset",
+  "default_profile": "01_vicefx_fsr4_fg.txt",
+  "files": {
+    "/data/viceFx/preset_vice_machine.json": {
+      "profile": "pro-quality",
+      "upscaler": "FSR4-QUALITY",
+      "output_res": "3840x2160",
+      "upscale_keep": true,
+      "flags": [
+        "antilag",
+        "patch-qualitylock",
+        "patch-weather-story",
+        "patch-noblur"
+      ]
+    }
+  }
+}

@@ -1,0 +1,285 @@
+/* Vice Machine Beta Launcher UI — Vice City neon dark minimal theme.
+ * Strictly flat styling (zero blur, drop-shadow, or SVG masks) to preserve
+ * maximum PS5 WebKit memory headroom. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%;
+  background: #0b0816;
+  color: #f7f4ff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+}
+#hud {
+  position: fixed;
+  top: 20px;
+  right: 28px;
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+}
+#hud-fw, #hud-addr {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #2d224a;
+  background: #140f26;
+  color: #00f0ff;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+#loader {
+  height: 100%;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+#brandBar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #2d224a;
+  padding-bottom: 16px;
+}
+.brand-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+#brandLogo {
+  width: 60px;
+  height: 60px;
+  flex: 0 0 auto;
+}
+#brandTitle {
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f7f4ff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.beta-pill {
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #2b1236;
+  border: 1px solid #ff2a85;
+  color: #ff6eb0;
+}
+#brandMeta {
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: #a79cc4;
+}
+#profileSection {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  color: #a79cc4;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+#countdownBadge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #ff2a85;
+  background: #22102b;
+  color: #ff6eb0;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+#countdownBadge.paused {
+  border-color: #00f0ff;
+  background: #0d222e;
+  color: #00f0ff;
+}
+#profileList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.profile-card {
+  width: 100%;
+  text-align: left;
+  background: #140f26;
+  border: 2px solid #2d224a;
+  border-radius: 14px;
+  padding: 14px 18px;
+  color: #f7f4ff;
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.profile-card.selected {
+  background: #1d1336;
+  border-color: #00f0ff;
+}
+.profile-card.launching {
+  border-color: #ff2a85;
+}
+.profile-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f7f4ff;
+}
+.profile-desc {
+  margin-top: 3px;
+  font-size: 0.82rem;
+  color: #a79cc4;
+}
+.profile-tag {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #0b0816;
+  border: 1px solid #2d224a;
+  color: #00f0ff;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.profile-card.selected .profile-tag {
+  border-color: #ff2a85;
+  color: #ff6eb0;
+}
+#progressContainer {
+  width: 100%;
+  background: #140f26;
+  border: 1px solid #2d224a;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#progressTrack {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #241b3d;
+  overflow: hidden;
+}
+#progressBar {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: #ff2a85;
+  transition: width 0.25s linear;
+}
+#progressContainer[data-state="done"] #progressBar { background: #00f0ff; }
+#progressContainer[data-state="warn"] #progressBar { background: #fbbf24; }
+#progressContainer[data-state="error"] #progressBar { background: #ff5c7c; }
+#progressLabel {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f7f4ff;
+}
+#guardPanel {
+  display: none;
+  width: 100%;
+  background: #1c1229;
+  border: 2px solid #ff2a85;
+  border-radius: 14px;
+  padding: 18px 20px;
+  gap: 12px;
+  flex-direction: column;
+}
+#guardPanel.visible { display: flex; }
+#guardTitle {
+  color: #ff6eb0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+#guardText {
+  color: #f7f4ff;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+#guardTelemetry {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.78rem;
+  color: #00f0ff;
+  background: #0b0816;
+  border: 1px solid #2d224a;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+#guardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.guard-btn {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 2px solid #2d224a;
+  background: #140f26;
+  color: #f7f4ff;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.guard-btn.selected, .guard-btn:focus {
+  border-color: #00f0ff;
+  background: #0d222e;
+  color: #00f0ff;
+  outline: none;
+}
+.guard-btn.primary.selected {
+  border-color: #ff2a85;
+  background: #2b1236;
+  color: #ff6eb0;
+}
+.guard-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+#controlsHint {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: #8c80ad;
+}
+#logWrapper {
+  display: none;
+  width: 100%;
+  max-height: 170px;
+  overflow-y: auto;
+  background: #0b0816;
+  border: 1px solid #2d224a;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.76rem;
+  line-height: 1.42;
+  text-align: left;
+}
+#loader.show-log #logWrapper { display: block; }
+.log-line { color: #d6ceef; word-break: break-word; }
+.log-success { color: #4ade80; }
+.log-warn { color: #fbbf24; }
+.log-error, .log-minus { color: #ff5c7c; }
+.log-setup, .log-star { color: #a79cc4; }

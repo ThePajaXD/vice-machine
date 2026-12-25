@@ -2,7 +2,7 @@
 
 > **English:** See [README.md](README.md)
 
-Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppCache) para lanzar **GTA VI** con perfiles y payloads aislados, basada en la misma arquitectura limpia de [PS Machine (`PMCH00001`)](https://github.com/ThePajaXD/ps-machine).
+Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppCache) para lanzar **GTA VI (`PPSA38500`)** con perfiles y payloads aislados, basada en la misma arquitectura limpia de [PS Machine (`PMCH00001`)](https://github.com/ThePajaXD/ps-machine).
 
 - **Title ID:** `VMCH00001`
 - **Puerto AppCache local:** `:18184`
@@ -14,14 +14,38 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 ## Características principales
 
 - **Cero colisión** con `WKAL00001` (`:18181`), `LITE00001` (`:18182`), `PMCH00001` (`:18183`) ni `/data/ps5_autoloader/`.
-- **Inicio en 1 clic con cuenta regresiva (~3 s)** hacia el perfil por defecto y **selector de perfiles con DualSense** antes de inyectar.
+- **Inicio en 1 clic con cuenta regresiva (~3 s)** hacia el perfil por defecto y **selector de perfiles con DualSense** (`D-Pad`/`L1-R1`/`X`/`O`/`△`) antes de inyectar.
 - **Payloads externos** en `/data/vice_machine/payloads/` y perfiles editables en `/data/vice_machine/profiles/` — actualizable por FTP/script sin reinstalar la app WebKit.
-- **Guardia anti-doble-kstuff:** si la PS5 ya tiene jailbreak activo, bloquea `kstuff`/`OnionHEN` y muestra botones seguros (`Lanzar solo Leonida` / `Abrir GTA VI`).
-- **Herramienta PC/Mac (`vice-sync`):** verificación SHA-256, backup/rollback automático y `--apply-preset` opt-in (`base-fsr4`, `base-40fps`, `pro-quality`) sin sobrescribir configuraciones por defecto.
+- **Guardia anti-doble-kstuff:** si la PS5 ya tiene sesión activa, bloquea `kstuff`/`OnionHEN` y muestra acciones seguras (`Lanzar solo Leonida` / `Abrir GTA VI PPSA38500`).
+- **Herramienta PC/Mac (`tools/vice-sync`):** verificación SHA-256, backup/rollback automático y `--apply-preset` opt-in (`base-fsr4`, `base-40fps`, `pro-quality`) sin sobrescribir configuraciones por defecto.
+
+## Estructura del repositorio
+
+- `webkit-installer/` — Instalador nativo PS5 (`VMCH00001`, `:18184`), UI Vice City neon offline y herramientas de build.
+- `profiles/` — `config.json` por defecto y cadenas de perfiles editables (`01_vicefx_fsr4_fg.txt`, `02_vicetuner_40fps.txt`, `03_vicefx_leonida.txt`).
+- `tools/vice-sync` — CLI Python (solo librería estándar) para sync FTP, manifiesto SHA-256, backups, rollback y presets opt-in (`tools/presets/`).
+- `.github/workflows/` — Validación automática y builds CI (`ViceMachine_WebKit.elf`, `vice-machine-webkit-host.py`, `SHA256SUMS.txt`).
+- `docs/SPEC.md` — Especificación de diseño completa.
+
+## Uso rápido (`vice-sync`)
+
+```bash
+# Listar presets opt-in disponibles
+./tools/vice-sync --list-presets
+
+# Simular sincronización de perfiles y payloads verificados por SHA-256
+./tools/vice-sync --host <IP_PS5> --payloads-dir ./payloads-locales --dry-run
+
+# Sincronizar con backup automático previo (preserva configs existentes)
+./tools/vice-sync --host <IP_PS5> --payloads-dir ./payloads-locales
+
+# Restaurar el último snapshot guardado
+./tools/vice-sync --host <IP_PS5> --rollback latest
+```
 
 ## Estado
 
-**Beta (Especificación y estructura inicial)** — Revisa [docs/SPEC.md](docs/SPEC.md) para el diseño completo de arquitectura, perfiles, protecciones y CI.
+**Beta (`v0.1.0-beta.1`)** — Revisa [docs/SPEC.md](docs/SPEC.md) para el diseño completo de arquitectura, perfiles, protecciones y CI.
 
 ## Política Clean-Room
 

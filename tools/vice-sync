@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""vice-sync — Companion PC/Mac CLI for Vice Machine (VMCH00001, Beta).
+
+Author: @ThePajaXD (MIT License)
+
+Maintains /data/vice_machine/ over PS5 FTP (ftpsrv) with:
+- SHA-256 verification and ELF64 header validation before payload upload
+- Automatic timestamped local backup before any remote write
+- One-command --rollback to restore a previous snapshot
+- Strict preservation of existing user configs and /data/ps5_autoloader/ isolation
+- Opt-in presets (--apply-preset base-fsr4 | base-40fps | pro-quality)
+"""
+
+import argparse
+import datetime
+import ftplib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_PROFILES_DIR = REPO_ROOT / "profiles"
+DEFAULT_PRESETS_DIR = REPO_ROOT / "tools" / "presets"
+DEFAULT_BACKUP_ROOT = Path.home() / ".vice-machine" / "backups"
+
+REMOTE_BASE = "/data/vice_machine"
+FORBIDDEN_PREFIXES = ("/data/ps5_autoloader",)
+ELF_MAGIC = b"\x7fELF\x02\x01\x01"
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ensure_safe_remote_path(remote_path: str) -> None:
+    norm = os.path.normpath(remote_path).replace("\\", "/")
+    for forbidden in FORBIDDEN_PREFIXES:
+        if norm == forbidden or norm.startswith(forbidden + "/"):
+            raise ValueError(f"Refusing to touch isolated path: {remote_path}")
+
+
+def validate_elf_bytes(name: str, data: bytes) -> None:
+    if len(data) < 64 or not data.startswith(ELF_MAGIC):
+        raise ValueError(f"{name}: invalid ELF64 header (expected PS5 ELF binary)")
+
+
+class FtpClient:
+    """Thin wrapper over ftplib.FTP for PS5 ftpsrv operations."""
+
+    def __init__(self, host: str, port: int = 2121, timeout: int = 15):
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        self.ftp = None
+
+    def connect(self) -> None:
+        self.ftp = ftplib.FTP()
+        self.ftp.connect(self.host, self.port, timeout=self.timeout)
+        self.ftp.login()
+
+    def close(self) -> None:
+        if self.ftp is not None:
+            try:
+                self.ftp.quit()
+            except Exception:
+                try:
+                    self.ftp.close()
+                except Exception:
+                    pass
+            self.ftp = None
+
+    def ensure_dir(self, remote_dir: str) -> None:
+        ensure_safe_remote_path(remote_dir)
+        parts = [p for p in remote_dir.strip("/").split("/") if p]
+        cur = ""
+        for part in parts:
+            cur += "/" + part
+            try:
+                self.ftp.mkd(cur)
+            except ftplib.error_perm:
+                pass
+
+    def list_dir(self, remote_dir: str) -> list:
+        try:
+            entries = self.ftp.nlst(remote_dir)
+        except Exception:
+            return []
+        result = []
+        for entry in entries:
+            name = os.path.basename(entry.rstrip("/"))
+            if name and name not in (".", ".."):
+                result.append(name)
+        return sorted(set(result))
+
+    def read_file(self, remote_path: str):
+        buf = io.BytesIO()
+        try:
+            self.ftp.retrbinary(f"RETR {remote_path}", buf.write)
+            return buf.getvalue()
+        except Exception:
+            return None
+
+    def file_exists(self, remote_path: str) -> bool:
+        return self.read_file(remote_path) is not None
+
+    def write_file(self, remote_path: str, data: bytes) -> None:
+        ensure_safe_remote_path(remote_path)
+        parent = os.path.dirname(remote_path)
+        if parent:
+            self.ensure_dir(parent)
+        self.ftp.storbinary(f"STOR {remote_path}", io.BytesIO(data))
+
+
+def load_manifest(path: Path) -> dict:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and "payloads" in raw and isinstance(raw["payloads"], dict):
+        return {k: str(v).lower() for k, v in raw["payloads"].items()}
+    if isinstance(raw, dict):
+        return {k: str(v).lower() for k, v in raw.items()}
+    raise ValueError(f"Unsupported manifest format in {path}")
+
+
+def generate_manifest(payloads_dir: Path, out_path: Path) -> dict:
+    if not payloads_dir.is_dir():
+        raise FileNotFoundError(f"Payloads directory not found: {payloads_dir}")
+    payloads = {}
+    for entry in sorted(payloads_dir.iterdir()):
+        if entry.is_file() and entry.suffix.lower() == ".elf":
+            data = entry.read_bytes()
+            validate_elf_bytes(entry.name, data)
+            payloads[entry.name] = sha256_bytes(data)
+    manifest = {
+        "schema": "vice-machine-payload-manifest/v1",
+        "generated_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "payloads": payloads,
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def load_preset(preset_name: str, presets_dir: Path = DEFAULT_PRESETS_DIR) -> dict:
+    path = presets_dir / f"{preset_name}.json"
+    if not path.is_file():
+        available = sorted(p.stem for p in presets_dir.glob("*.json"))
+        raise ValueError(f"Unknown preset {preset_name!r}. Available: {', '.join(available)}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def snapshot_remote(client, backup_root: Path, extra_paths=None) -> Path:
+    """Back up /data/vice_machine/ (and any extra preset target files) locally before writing."""
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    snap_dir = backup_root / ts
+    files_dir = snap_dir / "files"
+    files_dir.mkdir(parents=True, exist_ok=True)
+
+    remote_targets = [f"{REMOTE_BASE}/config.json"]
+    for sub in ("profiles", "payloads"):
+        sub_dir = f"{REMOTE_BASE}/{sub}"
+        for name in client.list_dir(sub_dir):
+            remote_targets.append(f"{sub_dir}/{name}")
+    for extra in (extra_paths or []):
+        if extra not in remote_targets:
+            remote_targets.append(extra)
+
+    records = {}
+    for rpath in sorted(set(remote_targets)):
+        data = client.read_file(rpath)
+        if data is None:
+            continue
+        rel = rpath.lstrip("/")
+        local_dst = files_dir / rel
+        local_dst.parent.mkdir(parents=True, exist_ok=True)
+        local_dst.write_bytes(data)
+        records[rpath] = {
+            "rel_path": rel,
+            "size": len(data),
+            "sha256": sha256_bytes(data),
+        }
+
+    meta = {
+        "schema": "vice-machine-backup/v1",
+        "created_utc": ts,
+        "remote_base": REMOTE_BASE,
+        "files": records,
+    }
+    (snap_dir / "backup_manifest.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return snap_dir
+
+
+def resolve_backup(backup_root: Path, selector: str) -> Path:
+    if not backup_root.is_dir():
+        raise FileNotFoundError(f"No backups directory found at {backup_root}")
+    if selector == "latest":
+        candidates = sorted(
+            [p for p in backup_root.iterdir() if p.is_dir() and (p / "backup_manifest.json").is_file()]
+        )
+        if not candidates:
+            raise FileNotFoundError(f"No snapshots found in {backup_root}")
+        return candidates[-1]
+    target = backup_root / selector
+    if not (target / "backup_manifest.json").is_file():
+        raise FileNotFoundError(f"Backup snapshot not found: {target}")
+    return target
+
+
+def rollback_snapshot(client, backup_root: Path, selector: str, dry_run: bool = False) -> list:
+    snap_dir = resolve_backup(backup_root, selector)
+    meta = json.loads((snap_dir / "backup_manifest.json").read_text(encoding="utf-8"))
+    restored = []
+    for rpath, info in sorted(meta.get("files", {}).items()):
+        ensure_safe_remote_path(rpath)
+        local_src = snap_dir / "files" / info["rel_path"]
+        data = local_src.read_bytes()
+        actual = sha256_bytes(data)
+        if actual != info["sha256"]:
+            raise ValueError(f"Backup integrity mismatch for {rpath}: {actual} != {info['sha256']}")
+        if not dry_run:
+            client.write_file(rpath, data)
+        restored.append(rpath)
+    return restored
+
+
+def collect_verified_payloads(payloads_dir: Path, manifest_path: Path = None) -> list:
+    if not payloads_dir.is_dir():
+        raise FileNotFoundError(f"Payloads directory not found: {payloads_dir}")
+    expected = load_manifest(manifest_path) if manifest_path else {}
+    verified = []
+    for entry in sorted(payloads_dir.iterdir()):
+        if not entry.is_file() or entry.suffix.lower() != ".elf":
+            continue
+        data = entry.read_bytes()
+        validate_elf_bytes(entry.name, data)
+        digest = sha256_bytes(data)
+        if expected and entry.name in expected and digest != expected[entry.name]:
+            raise ValueError(
+                f"SHA-256 mismatch for {entry.name}: got {digest}, expected {expected[entry.name]}"
+            )
+        verified.append((entry.name, data, digest))
+    if expected:
+        staged_names = {name for name, _, _ in verified}
+        missing = sorted(set(expected.keys()) - staged_names)
+        if missing:
+            raise FileNotFoundError(f"Missing manifest payloads in {payloads_dir}: {', '.join(missing)}")
+    return verified
+
+
+def sync_to_ps5(
+    client,
+    profiles_dir: Path = DEFAULT_PROFILES_DIR,
+    payloads_dir: Path = None,
+    manifest_path: Path = None,
+    backup_root: Path = DEFAULT_BACKUP_ROOT,
+    overwrite_profiles: bool = False,
+    preset_name: str = None,
+    presets_dir: Path = DEFAULT_PRESETS_DIR,
+    dry_run: bool = False,
+) -> dict:
+    """Sync profiles, verified payloads, and optional opt-in preset to /data/vice_machine/."""
+    summary = {
+        "backup_dir": None,
+        "uploaded_profiles": [],
+        "skipped_profiles": [],
+        "uploaded_payloads": [],
+        "applied_preset": None,
+        "preset_files": [],
+    }
+
+    staged_payloads = []
+    if payloads_dir is not None:
+        staged_payloads = collect_verified_payloads(payloads_dir, manifest_path)
+
+    preset = load_preset(preset_name, presets_dir) if preset_name else None
+    preset_targets = []
+    if preset:
+        preset_targets.extend(preset.get("files", {}).keys())
+        preset_targets.extend(preset.get("text_files", {}).keys())
+
+    if not dry_run:
+        snap = snapshot_remote(client, backup_root, extra_paths=preset_targets)
+        summary["backup_dir"] = str(snap)
+        client.ensure_dir(f"{REMOTE_BASE}/profiles")
+        client.ensure_dir(f"{REMOTE_BASE}/payloads")
+
+    # 1. Sync config.json & profile .txt templates (preserving existing files by default)
+    if profiles_dir and profiles_dir.is_dir():
+        cfg_src = profiles_dir / "config.json"
+        if cfg_src.is_file():
+            cfg_data = json.loads(cfg_src.read_text(encoding="utf-8"))
+            if preset and preset.get("default_profile"):
+                cfg_data["default_profile"] = preset["default_profile"]
+            remote_cfg = f"{REMOTE_BASE}/config.json"
+            exists = client.file_exists(remote_cfg)
+            if exists and not overwrite_profiles and not preset:
+                summary["skipped_profiles"].append(remote_cfg)
+            else:
+                if not dry_run:
+                    client.write_file(remote_cfg, (json.dumps(cfg_data, indent=2) + "\n").encode("utf-8"))
+                summary["uploaded_profiles"].append(remote_cfg)
+
+        for pfile in sorted(profiles_dir.glob("*.txt")):
+            rpath = f"{REMOTE_BASE}/profiles/{pfile.name}"
+            if client.file_exists(rpath) and not overwrite_profiles:
+                summary["skipped_profiles"].append(rpath)
+                continue
+            if not dry_run:
+                client.write_file(rpath, pfile.read_bytes())
+            summary["uploaded_profiles"].append(rpath)
+
+    # 2. Upload SHA-256 verified payloads
+    for name, data, digest in staged_payloads:
+        rpath = f"{REMOTE_BASE}/payloads/{name}"
+        if not dry_run:
+            client.write_file(rpath, data)
+        summary["uploaded_payloads"].append({"path": rpath, "sha256": digest, "size": len(data)})
+
+    # 3. Apply opt-in preset files ONLY when explicitly requested
+    if preset:
+        summary["applied_preset"] = preset["name"]
+        for rpath, obj in sorted(preset.get("files", {}).items()):
+            ensure_safe_remote_path(rpath)
+            raw = (json.dumps(obj, indent=2) + "\n").encode("utf-8")
+            if not dry_run:
+                client.write_file(rpath, raw)
+            summary["preset_files"].append(rpath)
+        for rpath, text in sorted(preset.get("text_files", {}).items()):
+            ensure_safe_remote_path(rpath)
+            if not dry_run:
+                client.write_file(rpath, text.encode("utf-8"))
+            summary["preset_files"].append(rpath)
+
+    return summary
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="vice-sync",
+        description="Sync /data/vice_machine/ payloads, profiles & opt-in presets over PS5 FTP.",
+    )
+    p.add_argument("--host", help="PS5 IP address (e.g. 10.177.64.188)")
+    p.add_argument("--port", type=int, default=2121, help="PS5 FTP port (default: 2121)")
+    p.add_argument("--profiles-dir", type=Path, default=DEFAULT_PROFILES_DIR)
+    p.add_argument("--payloads-dir", type=Path, help="Local directory of .elf payloads to verify and upload")
+    p.add_argument("--manifest", type=Path, help="SHA-256 manifest JSON to verify payloads against")
+    p.add_argument("--generate-manifest", type=Path, metavar="OUT_JSON",
+                   help="Generate SHA-256 manifest JSON from --payloads-dir without connecting to PS5")
+    p.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUP_ROOT)
+    p.add_argument("--overwrite-profiles", action="store_true",
+                   help="Overwrite existing /data/vice_machine/profiles/*.txt and config.json")
+    p.add_argument("--apply-preset", choices=("base-fsr4", "base-40fps", "pro-quality"),
+                   help="Opt-in preset to apply (backs up existing configs first)")
+    p.add_argument("--rollback", metavar="SNAPSHOT",
+                   help="Restore backup snapshot ('latest' or timestamp directory name)")
+    p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
+    p.add_argument("--dry-run", action="store_true", help="Validate and print plan without writing to PS5")
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if args.list_presets:
+        for p in sorted(DEFAULT_PRESETS_DIR.glob("*.json")):
+            data = json.loads(p.read_text(encoding="utf-8"))
+            print(f"{data['name']:12s} — {data['description']}")
+        return 0
+
+    if args.generate_manifest:
+        if not args.payloads_dir:
+            print("Error: --generate-manifest requires --payloads-dir", file=sys.stderr)
+            return 2
+        manifest = generate_manifest(args.payloads_dir, args.generate_manifest)
+        print(f"Wrote manifest ({len(manifest['payloads'])} payloads) to {args.generate_manifest}")
+        return 0
+
+    if not args.host:
+        print("Error: --host <PS5_IP> is required (or use --list-presets / --generate-manifest)", file=sys.stderr)
+        return 2
+
+    client = FtpClient(args.host, args.port)
+    client.connect()
+    try:
+        if args.rollback:
+            restored = rollback_snapshot(client, args.backup_dir, args.rollback, dry_run=args.dry_run)
+            prefix = "[dry-run] Would restore" if args.dry_run else "Restored"
+            print(f"{prefix} {len(restored)} files from snapshot '{args.rollback}'.")
+            return 0
+
+        summary = sync_to_ps5(
+            client,
+            profiles_dir=args.profiles_dir,
+            payloads_dir=args.payloads_dir,
+            manifest_path=args.manifest,
+            backup_root=args.backup_dir,
+            overwrite_profiles=args.overwrite_profiles,
+            preset_name=args.apply_preset,
+            dry_run=args.dry_run,
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

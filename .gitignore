@@ -18,6 +18,7 @@ webkit-installer/include/file_registry.h
 webkit-installer/include/file_registry.c
 webkit-installer/include/vicemachine_version.h
 webkit-installer/assets/param.json
+webkit-installer/assets/icon0.png
 webkit-installer/assets/icon.ico
 webkit-installer/frontend/installer/logo.svg
 webkit-installer/vice-machine-webkit-host*.py

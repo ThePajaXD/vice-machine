@@ -1,0 +1,8 @@
+{
+  "name": "base-40fps",
+  "description": "PS5 Base 1440p VRR — ViceTuner native 40 FPS tuned preset (no Frame Generation)",
+  "default_profile": "02_vicetuner_40fps.txt",
+  "text_files": {
+    "/data/vicetuner/config.txt": "fps=40\nres_pct=65\nbase_highres=0\noutput_res=1440\nrefresh_hz=auto\nfg=0\nlfc=1\ndrs=0\nlow_bvh=1\nlow_reflections=0\nlow_shadows=1\nlow_volumetric=0\nlod_scale=0\nquality_lock=1\nsky_fix=1\nlod_lock=0\nclose_fix=1\nweather_fix=1\nmotion_blur=0\nreflex=0\natw=0\nshortcuts=0\nno_vignette=1\nno_grain=1\nno_ca=1\nno_lens_dist=1\nsl_bloom=0.80\nsl_saturation=1.05\nsl_contrast=1.05\nsl_shadow_dist=0.90\nsl_lod_mult=0.90\n"
+  }
+}

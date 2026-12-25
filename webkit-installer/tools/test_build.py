@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Smoke tests for Vice Machine WebKit Installer (VMCH00001) isolation & build."""
+
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(ROOT)
+
+
+def assert_contains(path, needle):
+    text = open(path, encoding="utf-8").read()
+    assert needle in text, f"Expected {needle!r} in {path}"
+
+
+def assert_not_contains(path, needle):
+    text = open(path, encoding="utf-8").read()
+    assert needle not in text, f"Unexpected {needle!r} in {path}"
+
+
+def main():
+    # 1. param.json.template isolation checks
+    param = json.loads(
+        open(os.path.join(ROOT, "assets", "param.json.template"), encoding="utf-8").read()
+    )
+    assert param["titleId"] == "VMCH00001"
+    assert param["applicationCategoryType"] == 65536
+    assert param["deeplinkUri"] == "http://127.0.0.1:18184/app/index.html"
+    for lang in ("en-US", "es-419", "es-ES"):
+        assert param["localizedParameters"][lang]["titleName"] == "Vice Machine"
+
+    # 2. C header & HTTP server isolation checks
+    hdr = os.path.join(ROOT, "include", "vicemachine.h")
+    assert_contains(hdr, "#define VMCH_PORT 18184")
+    assert_contains(hdr, '#define VMCH_TITLE_ID "VMCH00001"')
+    assert_contains(hdr, '#define VMCH_DATA_DIR "/data/vice_machine"')
+    assert_contains(hdr, '#define VMCH_THREAD_NAME "vicemachine.elf"')
+
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "confirm=all-webkit-apps")
+    assert_not_contains(os.path.join(ROOT, "src", "main.c"), "/data/ps5_autoloader")
+    assert_not_contains(os.path.join(ROOT, "src", "http_server.c"), "/data/ps5_autoloader")
+
+    # 3. Frontend checks (pointer, installer, host, launcher)
+    for rel in (
+        "frontend/pointer/index.html",
+        "frontend/installer/index.html",
+        "frontend/installer/installer.js",
+        "frontend/host/index.html",
+        "frontend/host/app.js",
+        "frontend/launcher/index.html",
+        "frontend/launcher/app.js",
+    ):
+        fpath = os.path.join(ROOT, rel)
+        assert os.path.isfile(fpath), f"Missing {fpath}"
+        assert_not_contains(fpath, "/data/ps5_autoloader")
+
+    assert_contains(os.path.join(ROOT, "frontend/installer/installer.js"), "confirm=all-webkit-apps")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/index.html"), "PPSA38500")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "enterWarmBootGuard")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "LeonidaLoader_v0.7.1.elf")
+
+    # 4. Profile templates checks (FW 13.60 verified safe delays !5000 / !7000)
+    profiles_dir = os.path.join(REPO_ROOT, "profiles")
+    cfg = json.loads(open(os.path.join(profiles_dir, "config.json"), encoding="utf-8").read())
+    assert cfg["default_profile"] == "01_vicefx_fsr4_fg.txt"
+    assert cfg["countdown_sec"] == 3
+    assert cfg["auto_launch_title"] == "PPSA38500"
+    assert cfg["data_dir"] == "/data/vice_machine"
+
+    for pname in (
+        "01_vicefx_fsr4_fg.txt",
+        "02_vicetuner_40fps.txt",
+        "03_vicefx_leonida.txt",
+    ):
+        ppath = os.path.join(profiles_dir, pname)
+        assert_contains(ppath, "!5000")
+        assert_contains(ppath, "!7000")
+        assert_contains(ppath, "vrr-on.elf")
+
+    # 5. Verify staged AppCache manifest if registry was built
+    manifest = os.path.join(ROOT, "frontend", "dist", "cache.appcache")
+    if os.path.isfile(manifest):
+        assert_contains(manifest, "CACHE MANIFEST")
+        assert_contains(manifest, "VMCH00001 :18184")
+        assert_contains(manifest, "/app/index.html")
+        assert_contains(manifest, "/__complete__")
+        assert_not_contains(manifest, "/data/ps5_autoloader")
+
+    print("All Vice Machine WebKit build checks passed!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

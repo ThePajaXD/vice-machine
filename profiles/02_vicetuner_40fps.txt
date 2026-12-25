@@ -1,0 +1,11 @@
+# Vice Machine (VMCH00001) — Profile 02: ViceTuner 40 FPS nativo
+# Fallback native 40 FPS chain without Frame Generation.
+ftpsrv.elf
+!5000
+kstuff.elf
+!7000
+OnionHEN.elf
+!3000
+vrr-on.elf
+!1000
+vicetuner.elf

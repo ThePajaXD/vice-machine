@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es" manifest="/cache.appcache">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vice Machine Installer v[[VERSION_PLACEHOLDER]]</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-version="[[VERSION_PLACEHOLDER]]">
+  <main class="card">
+    <header class="header">
+      <svg class="logo" viewBox="0 0 1200 1200" aria-hidden="true">
+        <rect width="1200" height="1200" rx="220" fill="#0b0816"/>
+        <rect x="84" y="84" width="1032" height="1032" rx="164" fill="none" stroke="#ff2a85" stroke-width="28"/>
+        <polygon points="220,310 335,310 465,680 595,310 710,310 520,810 410,810" fill="#f7f4ff"/>
+        <polygon points="625,810 625,310 720,310 805,540 890,310 985,310 985,810 895,810 895,495 805,715 715,495 715,810" fill="#00f0ff"/>
+        <rect x="220" y="882" width="765" height="38" rx="19" fill="#ff2a85"/>
+      </svg>
+      <div>
+        <h1>Vice Machine <span class="beta-tag">BETA</span></h1>
+        <p class="subtitle">Instalador Offline · VMCH00001 · Puerto :18184 · por @ThePajaXD</p>
+      </div>
+      <span class="badge">v[[VERSION_PLACEHOLDER]]</span>
+    </header>
+
+    <section class="panel">
+      <p id="status" class="status">Preparando caché offline de Vice Machine…</p>
+      <p id="detail" class="detail">Aislado en :18184 y /data/vice_machine/ (sin colisión con WKAL00001, LITE00001 ni PMCH00001).</p>
+
+      <div id="progress" class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div class="progress-meta">
+        <span>AppCache :18184</span>
+        <span id="percent">0%</span>
+      </div>
+
+      <pre id="logContainer" class="logs" hidden></pre>
+
+      <div id="cacheCorruptOverlay" class="repair-box" hidden>
+        <p id="repairMessage" class="repair-warn">
+          Error al guardar el caché offline. Advertencia: limpiar los datos de WebKit borrará el caché offline de TODAS las apps WebKit (WKAL00001, LITE00001 y PMCH00001).
+        </p>
+        <div class="repair-actions">
+          <button type="button" id="repair" class="btn-danger" hidden>Limpiar WebKit (todas las apps)</button>
+          <button type="button" id="cancelRepair" class="btn-secondary">Cancelar</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Vice Machine Beta v[[VERSION_PLACEHOLDER]] ([[BUILD_TIME_PLACEHOLDER]]) · @ThePajaXD (MIT)
+    </footer>
+  </main>
+  <script src="/installer.js"></script>
+</body>
+</html>
