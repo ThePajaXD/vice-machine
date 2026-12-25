@@ -1,11 +1,10 @@
-/* Vice Machine Beta Launcher UI — Vice City neon dark minimal theme.
- * Strictly flat styling (zero blur, drop-shadow, or SVG masks) to preserve
- * maximum PS5 WebKit memory headroom. */
+/* Vice Machine Beta Launcher UI — ultra-clean monochrome black & white minimal theme.
+ * Zero blur, zero shadows, zero gradients: instant render & maximum PS5 WebKit RAM headroom. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   height: 100%;
-  background: #0b0816;
-  color: #f7f4ff;
+  background: #000000;
+  color: #ffffff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
 }
@@ -20,109 +19,88 @@ html, body {
 #hud-fw, #hud-addr {
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid #2d224a;
-  background: #140f26;
-  color: #00f0ff;
-  font-size: 0.78rem;
+  border: 1px solid #262626;
+  background: #0a0a0a;
+  color: #a3a3a3;
+  font-size: 0.76rem;
   font-weight: 600;
 }
 #loader {
   height: 100%;
   width: 100%;
-  max-width: 860px;
+  max-width: 820px;
   margin: 0 auto;
-  padding: 28px 36px;
+  padding: 26px 36px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  gap: 18px;
 }
 #brandBar {
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #2d224a;
-  padding-bottom: 16px;
+  border-bottom: 1px solid #1f1f1f;
+  padding-bottom: 14px;
 }
-.brand-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-#brandLogo {
-  width: 60px;
-  height: 60px;
-  flex: 0 0 auto;
-}
+.brand-left { display: flex; align-items: center; gap: 16px; }
+#brandLogo { width: 54px; height: 54px; flex: 0 0 auto; }
 #brandTitle {
-  font-size: 1.55rem;
+  font-size: 1.45rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: #f7f4ff;
+  color: #ffffff;
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .beta-pill {
-  font-size: 0.68rem;
-  letter-spacing: 0.14em;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: #2b1236;
-  border: 1px solid #ff2a85;
-  color: #ff6eb0;
+  font-size: 0.65rem;
+  letter-spacing: 0.16em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #000000;
+  border: 1px solid #ffffff;
+  color: #ffffff;
 }
-#brandMeta {
-  margin-top: 4px;
-  font-size: 0.82rem;
-  color: #a79cc4;
-}
-#profileSection {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+#brandMeta { margin-top: 4px; font-size: 0.8rem; color: #7a7a7a; }
+#profileSection { width: 100%; display: flex; flex-direction: column; gap: 10px; }
 .section-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.82rem;
-  color: #a79cc4;
+  font-size: 0.78rem;
+  color: #8c8c8c;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.14em;
 }
 #countdownBadge {
-  padding: 4px 10px;
+  padding: 4px 12px;
   border-radius: 999px;
-  border: 1px solid #ff2a85;
-  background: #22102b;
-  color: #ff6eb0;
+  border: 1px solid #ffffff;
+  background: #ffffff;
+  color: #000000;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: none;
 }
 #countdownBadge.paused {
-  border-color: #00f0ff;
-  background: #0d222e;
-  color: #00f0ff;
+  border-color: #404040;
+  background: #0a0a0a;
+  color: #d4d4d4;
 }
-#profileList {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+#profileList { display: flex; flex-direction: column; gap: 8px; }
 .profile-card {
   width: 100%;
   text-align: left;
-  background: #140f26;
-  border: 2px solid #2d224a;
-  border-radius: 12px;
-  padding: 11px 16px;
-  color: #f7f4ff;
+  background: #0a0a0a;
+  border: 1px solid #242424;
+  border-radius: 10px;
+  padding: 12px 16px;
+  color: #ffffff;
   font: inherit;
   cursor: pointer;
   display: flex;
@@ -131,155 +109,122 @@ html, body {
   gap: 14px;
 }
 .profile-card.selected {
-  background: #1d1336;
-  border-color: #00f0ff;
+  background: #141414;
+  border: 2px solid #ffffff;
+  padding: 11px 15px;
 }
 .profile-card.launching {
-  border-color: #ff2a85;
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #ffffff;
+  padding: 11px 15px;
 }
-.profile-name {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #f7f4ff;
-}
-.profile-desc {
-  margin-top: 3px;
-  font-size: 0.82rem;
-  color: #a79cc4;
-}
+.profile-name { font-size: 1rem; font-weight: 700; color: inherit; }
+.profile-desc { margin-top: 2px; font-size: 0.8rem; color: #8c8c8c; }
+.profile-card.launching .profile-desc { color: #333333; }
 .profile-tag {
   flex: 0 0 auto;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #0b0816;
-  border: 1px solid #2d224a;
-  color: #00f0ff;
-  font-size: 0.74rem;
-  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: #000000;
+  border: 1px solid #303030;
+  color: #a3a3a3;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
 }
 .profile-card.selected .profile-tag {
-  border-color: #ff2a85;
-  color: #ff6eb0;
+  border-color: #ffffff;
+  color: #ffffff;
+}
+.profile-card.launching .profile-tag {
+  background: #000000;
+  border-color: #000000;
+  color: #ffffff;
 }
 #progressContainer {
   width: 100%;
-  background: #140f26;
-  border: 1px solid #2d224a;
-  border-radius: 14px;
-  padding: 14px 18px;
+  background: #0a0a0a;
+  border: 1px solid #1f1f1f;
+  border-radius: 10px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
-#progressTrack {
-  width: 100%;
-  height: 7px;
-  border-radius: 999px;
-  background: #241b3d;
-  overflow: hidden;
-}
-#progressBar {
-  width: 0%;
-  height: 100%;
-  border-radius: 999px;
-  background: #ff2a85;
-  transition: width 0.25s linear;
-}
-#progressContainer[data-state="done"] #progressBar { background: #00f0ff; }
-#progressContainer[data-state="warn"] #progressBar { background: #fbbf24; }
-#progressContainer[data-state="error"] #progressBar { background: #ff5c7c; }
-#progressLabel {
-  font-size: 0.92rem;
-  font-weight: 600;
-  color: #f7f4ff;
-}
+#progressTrack { width: 100%; height: 5px; border-radius: 999px; background: #1f1f1f; overflow: hidden; }
+#progressBar { width: 0%; height: 100%; border-radius: 999px; background: #ffffff; transition: width 0.2s linear; }
+#progressContainer[data-state="done"] #progressBar { background: #ffffff; }
+#progressContainer[data-state="warn"] #progressBar { background: #d4d4d4; }
+#progressContainer[data-state="error"] #progressBar { background: #f87171; }
+#progressLabel { font-size: 0.88rem; font-weight: 600; color: #e5e5e5; }
 #guardPanel {
   display: none;
   width: 100%;
-  background: #1c1229;
-  border: 2px solid #ff2a85;
-  border-radius: 14px;
+  background: #0a0a0a;
+  border: 2px solid #ffffff;
+  border-radius: 12px;
   padding: 18px 20px;
   gap: 12px;
   flex-direction: column;
 }
 #guardPanel.visible { display: flex; }
-#guardTitle {
-  color: #ff6eb0;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-#guardText {
-  color: #f7f4ff;
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
+#guardTitle { color: #ffffff; font-size: 1rem; font-weight: 700; letter-spacing: 0.04em; }
+#guardText { color: #b5b5b5; font-size: 0.88rem; line-height: 1.45; }
 #guardTelemetry {
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.78rem;
-  color: #00f0ff;
-  background: #0b0816;
-  border: 1px solid #2d224a;
+  font-size: 0.76rem;
+  color: #d4d4d4;
+  background: #000000;
+  border: 1px solid #262626;
   border-radius: 8px;
   padding: 8px 12px;
 }
-#guardActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+#guardActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .guard-btn {
   padding: 10px 16px;
-  border-radius: 10px;
-  border: 2px solid #2d224a;
-  background: #140f26;
-  color: #f7f4ff;
+  border-radius: 8px;
+  border: 1px solid #333333;
+  background: #000000;
+  color: #d4d4d4;
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
 }
 .guard-btn.selected, .guard-btn:focus {
-  border-color: #00f0ff;
-  background: #0d222e;
-  color: #00f0ff;
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #000000;
   outline: none;
 }
-.guard-btn.primary.selected {
-  border-color: #ff2a85;
-  background: #2b1236;
-  color: #ff6eb0;
-}
-.guard-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+.guard-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 #controlsHint {
   width: 100%;
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 0.78rem;
-  color: #8c80ad;
+  font-size: 0.75rem;
+  color: #666666;
 }
 #logWrapper {
   display: none;
   width: 100%;
-  max-height: 170px;
+  max-height: 160px;
   overflow-y: auto;
-  background: #0b0816;
-  border: 1px solid #2d224a;
-  border-radius: 12px;
+  background: #050505;
+  border: 1px solid #262626;
+  border-radius: 10px;
   padding: 10px 14px;
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.76rem;
-  line-height: 1.42;
+  font-size: 0.75rem;
+  line-height: 1.4;
   text-align: left;
 }
 #loader.show-log #logWrapper { display: block; }
-.log-line { color: #d6ceef; word-break: break-word; }
-.log-success { color: #4ade80; }
+.log-line { color: #d4d4d4; word-break: break-word; }
+.log-success { color: #ffffff; }
 .log-warn { color: #fbbf24; }
-.log-error, .log-minus { color: #ff5c7c; }
-.log-setup, .log-star { color: #a79cc4; }
+.log-error, .log-minus { color: #f87171; }
+.log-setup, .log-star { color: #7a7a7a; }

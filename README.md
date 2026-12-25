@@ -45,7 +45,7 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 
 ## Status
 
-**Beta (`v0.1.0-beta.1`)** — See [docs/SPEC.md](docs/SPEC.md) for the complete architecture, profile layout, safety guards, and CI build specification.
+**Beta (`v0.2.0-beta.1`)** — Monochrome minimal UI, 4 no-FG profiles with full Orbis OS parity, custom `/data/vice_machine/icon0.png` support (`--icon`), and RAM-only `sysctl` anti-double-kstuff guard. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Legal & Clean-Room Policy
 

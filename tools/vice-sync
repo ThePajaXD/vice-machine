@@ -29,6 +29,7 @@ DEFAULT_BACKUP_ROOT = Path.home() / ".vice-machine" / "backups"
 REMOTE_BASE = "/data/vice_machine"
 FORBIDDEN_PREFIXES = ("/data/ps5_autoloader",)
 ELF_MAGIC = b"\x7fELF\x02\x01\x01"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -282,14 +283,16 @@ def sync_to_ps5(
     overwrite_profiles: bool = False,
     preset_name: str = None,
     presets_dir: Path = DEFAULT_PRESETS_DIR,
+    icon_path: Path = None,
     dry_run: bool = False,
 ) -> dict:
-    """Sync profiles, verified payloads, and optional opt-in preset to /data/vice_machine/."""
+    """Sync profiles, verified payloads, optional custom icon, and opt-in preset."""
     summary = {
         "backup_dir": None,
         "uploaded_profiles": [],
         "skipped_profiles": [],
         "uploaded_payloads": [],
+        "uploaded_icon": None,
         "applied_preset": None,
         "preset_files": [],
     }
@@ -342,6 +345,18 @@ def sync_to_ps5(
             client.write_file(rpath, data)
         summary["uploaded_payloads"].append({"path": rpath, "sha256": digest, "size": len(data)})
 
+    # 2.5 Upload optional user-supplied custom Home Screen icon (/data/vice_machine/icon0.png)
+    if icon_path is not None:
+        if not icon_path.is_file():
+            raise FileNotFoundError(f"Custom icon not found: {icon_path}")
+        icon_data = icon_path.read_bytes()
+        if not icon_data.startswith(PNG_MAGIC):
+            raise ValueError(f"{icon_path}: expected valid PNG image")
+        remote_icon = f"{REMOTE_BASE}/icon0.png"
+        if not dry_run:
+            client.write_file(remote_icon, icon_data)
+        summary["uploaded_icon"] = remote_icon
+
     # 3. Apply opt-in preset files ONLY when explicitly requested
     if preset:
         summary["applied_preset"] = preset["name"]
@@ -377,6 +392,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Overwrite existing /data/vice_machine/profiles/*.txt and config.json")
     p.add_argument("--apply-preset", choices=("base-fsr4", "base-40fps", "pro-quality"),
                    help="Opt-in preset to apply (backs up existing configs first)")
+    p.add_argument("--icon", type=Path,
+                   help="Optional custom PNG icon uploaded to /data/vice_machine/icon0.png")
     p.add_argument("--rollback", metavar="SNAPSHOT",
                    help="Restore backup snapshot ('latest' or timestamp directory name)")
     p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
@@ -422,6 +439,7 @@ def main(argv=None) -> int:
             backup_root=args.backup_dir,
             overwrite_profiles=args.overwrite_profiles,
             preset_name=args.apply_preset,
+            icon_path=args.icon,
             dry_run=args.dry_run,
         )
         print(json.dumps(summary, indent=2))

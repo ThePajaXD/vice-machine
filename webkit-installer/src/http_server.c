@@ -10,7 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <stdint.h>
+#include <sys/stat.h>
 #include <microhttpd.h>
+#include <ps5/kernel.h>
 
 #include "vicemachine.h"
 #include "http_server.h"
@@ -19,6 +22,69 @@
 #include "app_installer.h"
 #include "webkit_cleaner.h"
 #include "simulate_corrupt.h"
+
+extern int sceAppInstUtilInitialize(void);
+extern int sceAppInstUtilTerminate(void);
+extern int sceAppInstUtilAppInstallAll(void *);
+
+/* Optional user-supplied Home Screen icon at /data/vice_machine/icon0.png.
+ * Keeps the public repository 100% clean-room while letting users customize
+ * the installed VMCH00001 tile natively through Orbis AppInstUtil. */
+static void apply_custom_icon_if_present(void) {
+    static const uint8_t png_magic[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    const char *src_path = VMCH_DATA_DIR "/icon0.png";
+    const char *dst_path = "/user/app/" VMCH_TITLE_ID "/sce_sys/icon0.png";
+
+    struct stat st;
+    if (stat(src_path, &st) != 0 || st.st_size < 64 || st.st_size > 4 * 1024 * 1024)
+        return;
+
+    FILE *in = fopen(src_path, "rb");
+    if (!in)
+        return;
+
+    uint8_t *buf = malloc((size_t)st.st_size);
+    if (!buf) {
+        fclose(in);
+        return;
+    }
+    if (fread(buf, 1, (size_t)st.st_size, in) != (size_t)st.st_size) {
+        free(buf);
+        fclose(in);
+        return;
+    }
+    fclose(in);
+
+    if (memcmp(buf, png_magic, sizeof(png_magic)) != 0) {
+        installer_log("[VMCH] Ignoring %s (invalid PNG header)\n", src_path);
+        free(buf);
+        return;
+    }
+
+    FILE *out = fopen(dst_path, "wb");
+    if (!out) {
+        free(buf);
+        return;
+    }
+    int wrote_ok = (fwrite(buf, 1, (size_t)st.st_size, out) == (size_t)st.st_size);
+    fclose(out);
+    free(buf);
+    if (!wrote_ok)
+        return;
+
+    if (sceAppInstUtilInitialize() != 0)
+        return;
+
+    int (*install_title_dir)(const char *, const char *, void *) = NULL;
+    uint32_t handle = 0;
+    if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle)) {
+        install_title_dir = (void *)kernel_dynlib_resolve(-1, handle, "Wudg3Xe3heE");
+    }
+    int rc = install_title_dir ? install_title_dir(VMCH_TITLE_ID, "/user/app/", NULL)
+                               : sceAppInstUtilAppInstallAll(NULL);
+    sceAppInstUtilTerminate();
+    installer_log("[VMCH] Applied custom icon from %s (rc=%d)\n", src_path, rc);
+}
 
 #define CORS_ORIGIN "*"
 
@@ -78,6 +144,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
     if (strcmp(url, ROUTE_INSTALL) == 0) {
         int err = installer_install_app_if_needed();
         if (err == 0) {
+            apply_custom_icon_if_present();
             installer_log("[VMCH] VMCH00001 installed. Stopping server...\n");
             resp = MHD_create_response_from_buffer(2, (void *)"OK",
                                                    MHD_RESPMEM_PERSISTENT);

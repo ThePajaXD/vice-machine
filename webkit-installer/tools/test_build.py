@@ -38,6 +38,7 @@ def main():
     assert_contains(hdr, '#define VMCH_THREAD_NAME "vicemachine.elf"')
 
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "confirm=all-webkit-apps")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "apply_custom_icon_if_present")
     assert_not_contains(os.path.join(ROOT, "src", "main.c"), "/data/ps5_autoloader")
     assert_not_contains(os.path.join(ROOT, "src", "http_server.c"), "/data/ps5_autoloader")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PROFILE_SLOT:")

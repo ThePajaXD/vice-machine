@@ -45,7 +45,7 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 ## Estado
 
-**Beta (`v0.1.0-beta.1`)** — Revisa [docs/SPEC.md](docs/SPEC.md) para el diseño completo de arquitectura, perfiles, protecciones y CI.
+**Beta (`v0.2.0-beta.1`)** — UI monocromática minimalista, 4 perfiles sin FG con paridad completa de Orbis OS, soporte de icono personalizado `/data/vice_machine/icon0.png` (`--icon`) y guardia `sysctl` en RAM. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 
