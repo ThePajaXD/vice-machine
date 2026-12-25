@@ -92,15 +92,32 @@ class FtpClient:
                 pass
 
     def list_dir(self, remote_dir: str) -> list:
+        """List files in remote_dir using LIST (compatible with PS5 ftpsrv.elf, which lacks NLST)."""
+        lines = []
         try:
-            entries = self.ftp.nlst(remote_dir)
+            self.ftp.retrlines(f"LIST {remote_dir}", lines.append)
         except Exception:
-            return []
+            try:
+                entries = self.ftp.nlst(remote_dir)
+                return sorted(
+                    {
+                        os.path.basename(e.rstrip("/"))
+                        for e in entries
+                        if os.path.basename(e.rstrip("/")) not in ("", ".", "..")
+                    }
+                )
+            except Exception:
+                return []
+
         result = []
-        for entry in entries:
-            name = os.path.basename(entry.rstrip("/"))
-            if name and name not in (".", ".."):
-                result.append(name)
+        for line in lines:
+            parts = line.split(None, 8)
+            if len(parts) < 9:
+                continue
+            perms, name = parts[0], parts[8].strip()
+            if name in ("", ".", "..") or perms.startswith("d"):
+                continue
+            result.append(name)
         return sorted(set(result))
 
     def read_file(self, remote_path: str):
