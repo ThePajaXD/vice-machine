@@ -42,7 +42,10 @@ def main():
     assert_not_contains(os.path.join(ROOT, "src", "http_server.c"), "/data/ps5_autoloader")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PROFILE_SLOT:")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "is_blocked_on_warm_boot")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "has_active_session_process")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@no-auto-launch")
     assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/data/ps5_autoloader")
+    assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/tmp/")
 
     # 3. Frontend checks (pointer, installer, host, launcher)
     for rel in (
@@ -61,25 +64,31 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/installer/installer.js"), "confirm=all-webkit-apps")
     assert_contains(os.path.join(ROOT, "frontend/launcher/index.html"), "PPSA38500")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "enterWarmBootGuard")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "LeonidaLoader_v0.7.1.elf")
 
-    # 4. Profile templates checks (FW 13.60 verified safe delays !5000 / !7000)
+    # 4. Profile templates checks (FW 13.60 verified safe delays !5000 / !7000 + full Orbis OS parity)
     profiles_dir = os.path.join(REPO_ROOT, "profiles")
     cfg = json.loads(open(os.path.join(profiles_dir, "config.json"), encoding="utf-8").read())
-    assert cfg["default_profile"] == "01_vicefx_fsr4_fg.txt"
+    assert cfg["default_profile"] == "01_vicefx_fsr4_lite.txt"
     assert cfg["countdown_sec"] == 3
     assert cfg["auto_launch_title"] == "PPSA38500"
     assert cfg["data_dir"] == "/data/vice_machine"
 
     for pname in (
-        "01_vicefx_fsr4_fg.txt",
+        "01_vicefx_fsr4_lite.txt",
         "02_vicetuner_40fps.txt",
         "03_vicefx_leonida.txt",
+        "04_orbis_clean.txt",
     ):
         ppath = os.path.join(profiles_dir, pname)
         assert_contains(ppath, "!5000")
         assert_contains(ppath, "!7000")
+        assert_contains(ppath, "ps5debug-NG.elf")
         assert_contains(ppath, "vrr-on.elf")
+        assert_contains(ppath, "pldmgr.elf")
+    assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "@no-auto-launch")
 
     # 5. Verify staged AppCache manifest if registry was built
     manifest = os.path.join(ROOT, "frontend", "dist", "cache.appcache")

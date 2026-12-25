@@ -29,14 +29,17 @@
 │   ├── ftpsrv.elf
 │   ├── kstuff.elf
 │   ├── OnionHEN.elf
+│   ├── ps5debug-NG.elf
 │   ├── vrr-on.elf
 │   ├── ps5-vicefx.elf
 │   ├── vicetuner.elf
+│   ├── pldmgr.elf
 │   └── LeonidaLoader_v0.7.1.elf
-└── profiles/                   # Plain-text editable payload chains (one entry per line, optional !delay)
-    ├── 01_vicefx_fsr4_fg.txt   # Default: ViceFX FSR4 + FG X2
-    ├── 02_vicetuner_40fps.txt  # ViceTuner 40 FPS native
-    └── 03_vicefx_leonida.txt   # ViceFX + Leonida v0.7.1
+└── profiles/                   # Plain-text editable payload chains (one entry per line, optional !delay, # @no-auto-launch)
+    ├── 01_vicefx_fsr4_lite.txt # Default: ViceFX FSR4 Lite (NO Frame Gen) + full Orbis OS services
+    ├── 02_vicetuner_40fps.txt  # ViceTuner 40 FPS native (NO Frame Gen) + full Orbis OS services
+    ├── 03_vicefx_leonida.txt   # ViceFX FSR4 Lite + Leonida v0.7.1
+    └── 04_orbis_clean.txt      # Clean Orbis OS services (other games, # @no-auto-launch)
 ```
 
 ---
@@ -60,17 +63,17 @@
 
 ---
 
-## 4. Default Profiles
+## 4. Default Profiles (No Frame Gen, Full Orbis OS Parity)
 
-1. **`ViceFX FSR4 + FG X2` (Default):**
-   - `ftpsrv.elf` -> `kstuff.elf` -> `OnionHEN.elf` -> `vrr-on.elf` -> `ps5-vicefx.elf`
-   - Verified baseline on PS5 Base (`CFI-1215A`, FW `13.60`, `1440p` `48–120 Hz` VRR): ViceFX `v1.1.2` (`FSR4-SOLIZ LITE`, `1080p -> 1440p`, `upscale-keep`, `UNLOCK FG 120HZ` `X2`, `Anti-Lag v3`, `qualitylock` + `weather-story` flags).
-2. **`ViceTuner 40 FPS nativo`:**
-   - `ftpsrv.elf` -> `kstuff.elf` -> `OnionHEN.elf` -> `vrr-on.elf` -> `vicetuner.elf`
-   - Fallback native 40 FPS profile (no frame generation).
-3. **`ViceFX + Leonida v0.7.1`:**
-   - `ftpsrv.elf` -> `kstuff.elf` -> `OnionHEN.elf` -> `vrr-on.elf` -> `ps5-vicefx.elf` -> `LeonidaLoader_v0.7.1.elf`
-   - Mod menu session on demand.
+1. **`ViceFX FSR4 Lite (sin FG)` (Default — `01_vicefx_fsr4_lite.txt`):**
+   - `ftpsrv.elf` -> `!5000` -> `kstuff.elf` -> `!7000` -> `OnionHEN.elf` -> `!3000` -> `ps5debug-NG.elf` -> `!1000` -> `vrr-on.elf` -> `!1000` -> `ps5-vicefx.elf` -> `!1000` -> `pldmgr.elf`
+   - Verified baseline on PS5 Base (`CFI-1215A`, FW `13.60`, `1440p` VRR): ViceFX `v1.1.2` (`FSR4-SOLIZ LITE`, `1080p -> 1440p`, `upscale-keep`, **`fg=0` / `gens0` — NO Frame Generation**, `Anti-Lag v3`, `qualitylock` + `weather-story` + `noblur` flags). Auto-launches `PPSA38500` after `2 s`.
+2. **`ViceTuner 40 FPS nativo` (`02_vicetuner_40fps.txt`):**
+   - Full Orbis OS base chain + `vicetuner.elf` + `pldmgr.elf`. Fallback native 40 FPS profile (no frame generation). Auto-launches `PPSA38500` after `2 s`.
+3. **`ViceFX FSR4 Lite + Leonida v0.7.1` (`03_vicefx_leonida.txt`):**
+   - Full Orbis OS base chain + `ps5-vicefx.elf` + `pldmgr.elf` + `LeonidaLoader_v0.7.1.elf`. Mod menu session on demand. Auto-launches `PPSA38500` after `2 s`.
+4. **`Orbis OS limpio` (`04_orbis_clean.txt`, `# @no-auto-launch`):**
+   - `ftpsrv.elf` -> `kstuff.elf` -> `OnionHEN.elf` -> `ps5debug-NG.elf` -> `vrr-on.elf` -> `pldmgr.elf` (no GTA VI hooks). Returns cleanly to Orbis OS Home Screen for other games.
 
 ---
 

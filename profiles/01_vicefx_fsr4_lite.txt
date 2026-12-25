@@ -1,0 +1,15 @@
+# Vice Machine (VMCH00001) — Profile 01: ViceFX FSR4 Lite (sin FG, Default)
+# Full Orbis OS parity chain (FW 13.60 safe delays: >= !5000 before kstuff, >= !7000 before OnionHEN).
+ftpsrv.elf
+!5000
+kstuff.elf
+!7000
+OnionHEN.elf
+!3000
+ps5debug-NG.elf
+!1000
+vrr-on.elf
+!1000
+ps5-vicefx.elf
+!1000
+pldmgr.elf

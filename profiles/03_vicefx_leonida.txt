@@ -1,13 +1,17 @@
-# Vice Machine (VMCH00001) — Profile 03: ViceFX + Leonida v0.7.1
-# Mod menu session on demand (re-launch Leonida after restarting GTA VI).
+# Vice Machine (VMCH00001) — Profile 03: ViceFX FSR4 Lite + Leonida v0.7.1
+# Full Orbis OS parity chain + Leonida mod menu on demand.
 ftpsrv.elf
 !5000
 kstuff.elf
 !7000
 OnionHEN.elf
 !3000
+ps5debug-NG.elf
+!1000
 vrr-on.elf
 !1000
 ps5-vicefx.elf
+!1000
+pldmgr.elf
 !1500
 LeonidaLoader_v0.7.1.elf

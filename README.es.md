@@ -22,7 +22,7 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 ## Estructura del repositorio
 
 - `webkit-installer/` — Instalador nativo PS5 (`VMCH00001`, `:18184`), UI Vice City neon offline y herramientas de build.
-- `profiles/` — `config.json` por defecto y cadenas de perfiles editables (`01_vicefx_fsr4_fg.txt`, `02_vicetuner_40fps.txt`, `03_vicefx_leonida.txt`).
+- `profiles/` — `config.json` por defecto y cadenas de perfiles editables sin FG (`01_vicefx_fsr4_lite.txt`, `02_vicetuner_40fps.txt`, `03_vicefx_leonida.txt`, `04_orbis_clean.txt`).
 - `tools/vice-sync` — CLI Python (solo librería estándar) para sync FTP, manifiesto SHA-256, backups, rollback y presets opt-in (`tools/presets/`).
 - `.github/workflows/` — Validación automática y builds CI (`ViceMachine_WebKit.elf`, `vice-machine-webkit-host.py`, `SHA256SUMS.txt`).
 - `docs/SPEC.md` — Especificación de diseño completa.

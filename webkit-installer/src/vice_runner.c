@@ -4,8 +4,9 @@
  *
  * Native PS5 ELF that executes a selected /data/vice_machine/profiles/*.txt
  * chain sequentially from /data/vice_machine/payloads/, enforces the native
- * Anti-Double-kstuff Guard on warm boots, and optionally launches GTA VI
- * (PPSA38500) once complete.
+ * RAM-only Anti-Double-kstuff Guard (sysctl process scan + loopback port check),
+ * respects per-profile `# @no-auto-launch` directives, and launches GTA VI
+ * (PPSA38500) on GTA VI profiles once complete.
  */
 
 #include <arpa/inet.h>
@@ -18,12 +19,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
 
 #include "vicemachine.h"
 
-#define VMCH_LOCK_PATH "/tmp/vice_machine_active.lock"
 #define VMCH_ELFLDR_PORT 9021
 #define VMCH_FTP_PORT 2121
 #define VMCH_SLOT_PREFIX "VMCH_PROFILE_SLOT:"
@@ -59,6 +59,22 @@ static int str_ieq(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
+static int str_icontains(const char *haystack, const char *needle) {
+    if (!haystack || !needle || !needle[0])
+        return 0;
+    size_t nlen = strlen(needle);
+    for (const char *p = haystack; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == nlen)
+            return 1;
+    }
+    return 0;
+}
+
 static int tcp_port_open(uint16_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
@@ -75,27 +91,59 @@ static int tcp_port_open(uint16_t port) {
     return ok;
 }
 
-static int is_warm_session(void) {
-    struct stat st;
-    if (stat(VMCH_LOCK_PATH, &st) == 0)
-        return 1;
-    if (tcp_port_open(VMCH_FTP_PORT))
-        return 1;
-    return 0;
+/* RAM-only KERN_PROC_ALL scan (resets automatically on cold boot; does not
+ * depend on /tmp, which does not exist on Orbis OS). */
+static int has_active_session_process(void) {
+    int mib[4] = {1, 14, 8, 0};
+    pid_t mypid = getpid();
+    size_t buf_size = 0;
+    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
+        return 0;
+
+    uint8_t *buf = malloc(buf_size);
+    if (!buf)
+        return 0;
+
+    int found = 0;
+    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
+        for (uint8_t *ptr = buf; ptr + 448 < (buf + buf_size);) {
+            int ki_structsize = *(int *)ptr;
+            if (ki_structsize <= 0)
+                break;
+            pid_t ki_pid = *(pid_t *)&ptr[72];
+            char *ki_tdname = (char *)&ptr[447];
+            ptr += ki_structsize;
+
+            if (ki_pid == mypid)
+                continue;
+            if (str_icontains(ki_tdname, "ftpsrv") ||
+                str_icontains(ki_tdname, "kstuff") ||
+                str_icontains(ki_tdname, "onionhen") ||
+                str_icontains(ki_tdname, "pldmgr")) {
+                found = 1;
+                break;
+            }
+        }
+    }
+
+    free(buf);
+    return found;
 }
 
-static void mark_session_active(void) {
-    FILE *f = fopen(VMCH_LOCK_PATH, "w");
-    if (f) {
-        fputs("active\n", f);
-        fclose(f);
-    }
+static int is_warm_session(void) {
+    if (tcp_port_open(VMCH_FTP_PORT))
+        return 1;
+    if (has_active_session_process())
+        return 1;
+    return 0;
 }
 
 static int is_blocked_on_warm_boot(const char *filename) {
     return str_ieq(filename, "kstuff.elf") ||
            str_ieq(filename, "OnionHEN.elf") ||
-           str_ieq(filename, "ftpsrv.elf");
+           str_ieq(filename, "ftpsrv.elf") ||
+           str_ieq(filename, "ps5debug-NG.elf") ||
+           str_ieq(filename, "pldmgr.elf");
 }
 
 static int is_safe_filename(const char *name) {
@@ -153,7 +201,7 @@ static int extract_json_int(const char *json, const char *key, int fallback) {
 static void load_config(char *default_profile, size_t prof_len,
                         char *launch_title, size_t title_len,
                         int *launch_delay_sec) {
-    snprintf(default_profile, prof_len, "01_vicefx_fsr4_fg.txt");
+    snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
     snprintf(launch_title, title_len, "PPSA38500");
     *launch_delay_sec = 2;
 
@@ -320,7 +368,7 @@ int main(void) {
         return 0;
     }
 
-    /* Native Anti-Double-kstuff Guard */
+    /* Native RAM-only Anti-Double-kstuff Guard */
     if (warm) {
         vmch_notify("Vice Machine: sesion activa — kstuff/OnionHEN bloqueados");
         return 0;
@@ -344,10 +392,16 @@ int main(void) {
     char line[256];
     int ok_count = 0;
     int fail_count = 0;
+    int no_auto_launch = 0;
     while (fgets(line, sizeof(line), pf) != NULL) {
         trim_line(line);
-        if (!line[0] || line[0] == '#')
+        if (!line[0])
             continue;
+        if (line[0] == '#') {
+            if (strstr(line, "@no-auto-launch") != NULL)
+                no_auto_launch = 1;
+            continue;
+        }
 
         if (line[0] == '!') {
             int ms = atoi(line + 1);
@@ -368,7 +422,6 @@ int main(void) {
         if (send_elf_file(elf_path) == 0) {
             ok_count++;
             if (str_ieq(line, "kstuff.elf")) {
-                mark_session_active();
                 warm = 1;
             }
         } else {
@@ -377,15 +430,17 @@ int main(void) {
     }
     fclose(pf);
 
-    mark_session_active();
-
     if (fail_count == 0) {
-        vmch_notify("Vice Machine listo (%d payloads)\nAbriendo %s...", ok_count, launch_title);
+        if (!no_auto_launch && launch_title[0]) {
+            vmch_notify("Vice Machine listo (%d payloads)\nAbriendo %s...", ok_count, launch_title);
+        } else {
+            vmch_notify("Vice Machine listo (%d payloads)\nOrbis OS operativo", ok_count);
+        }
     } else {
         vmch_notify("Vice Machine: %d OK, %d omitidos/error", ok_count, fail_count);
     }
 
-    if (launch_title[0]) {
+    if (!no_auto_launch && launch_title[0]) {
         if (launch_delay_sec > 0)
             sleep((unsigned int)launch_delay_sec);
         launch_title_uri(launch_title);

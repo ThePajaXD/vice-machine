@@ -1,7 +1,7 @@
 {
   "name": "pro-quality",
   "description": "PS5 Pro — Quality-focused ViceFX FSR4 + VRR preset",
-  "default_profile": "01_vicefx_fsr4_fg.txt",
+  "default_profile": "01_vicefx_fsr4_lite.txt",
   "files": {
     "/data/viceFx/preset_vice_machine.json": {
       "profile": "pro-quality",

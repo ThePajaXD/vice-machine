@@ -113,15 +113,15 @@ html, body {
 #profileList {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .profile-card {
   width: 100%;
   text-align: left;
   background: #140f26;
   border: 2px solid #2d224a;
-  border-radius: 14px;
-  padding: 14px 18px;
+  border-radius: 12px;
+  padding: 11px 16px;
   color: #f7f4ff;
   font: inherit;
   cursor: pointer;

@@ -73,7 +73,7 @@ def test_sync_preserves_existing_and_verifies_sha256():
         # Existing user profile must be preserved by default
         custom_profile = b"# user custom profile\nftpsrv.elf\n!5000\nkstuff.elf\n"
         client = MockFtpClient({
-            "/data/vice_machine/profiles/01_vicefx_fsr4_fg.txt": custom_profile,
+            "/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt": custom_profile,
         })
         backup_root = tmp_path / "backups"
 
@@ -83,8 +83,8 @@ def test_sync_preserves_existing_and_verifies_sha256():
             manifest_path=manifest_path,
             backup_root=backup_root,
         )
-        assert "/data/vice_machine/profiles/01_vicefx_fsr4_fg.txt" in summary["skipped_profiles"]
-        assert client.files["/data/vice_machine/profiles/01_vicefx_fsr4_fg.txt"] == custom_profile
+        assert "/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt" in summary["skipped_profiles"]
+        assert client.files["/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt"] == custom_profile
         assert client.files["/data/vice_machine/payloads/ps5-vicefx.elf"] == elf_data
         assert Path(summary["backup_dir"]).is_dir()
 
@@ -105,7 +105,7 @@ def test_preset_and_rollback():
         old_vt = b"fps=30\n"
         client = MockFtpClient({
             "/data/vicetuner/config.txt": old_vt,
-            "/data/vice_machine/config.json": b'{"default_profile": "01_vicefx_fsr4_fg.txt"}\n',
+            "/data/vice_machine/config.json": b'{"default_profile": "01_vicefx_fsr4_lite.txt"}\n',
         })
 
         summary = vice_sync.sync_to_ps5(

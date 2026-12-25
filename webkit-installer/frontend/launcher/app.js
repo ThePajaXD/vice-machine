@@ -19,43 +19,63 @@
 
   var PROFILES = [
     {
-      id: '01_vicefx_fsr4_fg.txt',
-      name: 'ViceFX FSR4 + FG X2',
+      id: '01_vicefx_fsr4_lite.txt',
+      name: 'ViceFX FSR4 Lite (sin FG)',
       tag: 'DEFAULT',
-      desc: 'ftpsrv → kstuff → OnionHEN → vrr-on → ps5-vicefx (1080p→1440p VRR 120Hz)',
+      desc: 'Base Orbis + ps5-vicefx (FSR4 Lite 1080p→1440p VRR, fg=0) → GTA VI',
       chain: [
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
+        'ps5debug-NG.elf', '!1000',
         'vrr-on.elf', '!1000',
-        'ps5-vicefx.elf'
+        'ps5-vicefx.elf', '!1000',
+        'pldmgr.elf'
       ]
     },
     {
       id: '02_vicetuner_40fps.txt',
       name: 'ViceTuner 40 FPS nativo',
       tag: '40 FPS',
-      desc: 'ftpsrv → kstuff → OnionHEN → vrr-on → vicetuner (sin Frame Generation)',
+      desc: 'Base Orbis + vicetuner (40 FPS nativo sin Frame Gen) → GTA VI',
       chain: [
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
+        'ps5debug-NG.elf', '!1000',
         'vrr-on.elf', '!1000',
-        'vicetuner.elf'
+        'vicetuner.elf', '!1000',
+        'pldmgr.elf'
       ]
     },
     {
       id: '03_vicefx_leonida.txt',
-      name: 'ViceFX + Leonida v0.7.1',
+      name: 'ViceFX FSR4 Lite + Leonida v0.7.1',
       tag: 'MOD MENU',
-      desc: 'ftpsrv → kstuff → OnionHEN → vrr-on → ps5-vicefx → LeonidaLoader_v0.7.1',
+      desc: 'Base Orbis + ps5-vicefx (sin FG) + LeonidaLoader_v0.7.1 → GTA VI',
       chain: [
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
+        'ps5debug-NG.elf', '!1000',
         'vrr-on.elf', '!1000',
-        'ps5-vicefx.elf', '!1500',
+        'ps5-vicefx.elf', '!1000',
+        'pldmgr.elf', '!1500',
         'LeonidaLoader_v0.7.1.elf'
+      ]
+    },
+    {
+      id: '04_orbis_clean.txt',
+      name: 'Orbis OS limpio (otros juegos)',
+      tag: 'ORBIS OS',
+      desc: 'ftpsrv → kstuff → OnionHEN → ps5debug-NG → vrr-on → pldmgr (vuelve al Home)',
+      chain: [
+        'ftpsrv.elf', '!5000',
+        'kstuff.elf', '!7000',
+        'OnionHEN.elf', '!3000',
+        'ps5debug-NG.elf', '!1000',
+        'vrr-on.elf', '!1000',
+        'pldmgr.elf'
       ]
     }
   ];
