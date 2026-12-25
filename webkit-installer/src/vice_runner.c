@@ -33,9 +33,21 @@
 __attribute__((used)) volatile char vmch_profile_slot[VMCH_SLOT_LEN] =
     VMCH_SLOT_PREFIX "DEFAULT";
 
+typedef struct {
+    uint32_t size;
+    int32_t  user_id;
+    uint32_t app_opt;
+    uint64_t crash_report;
+    uint32_t check_flag;
+} LncAppParam;
+
 extern int sceKernelSendNotificationRequest(int device, notify_request_t *request,
                                             size_t size, int unused);
-extern int sceSystemServiceLaunchWebBrowser(const char *uri);
+extern int sceUserServiceInitialize(void *);
+extern int sceUserServiceGetForegroundUser(int *);
+extern int sceLncUtilInitialize(void);
+extern int sceLncUtilTerminate(void);
+extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
 
 static void vmch_notify(const char *fmt, ...) {
     notify_request_t req;
@@ -136,14 +148,6 @@ static int is_warm_session(void) {
     if (has_active_session_process())
         return 1;
     return 0;
-}
-
-static int is_blocked_on_warm_boot(const char *filename) {
-    return str_ieq(filename, "kstuff.elf") ||
-           str_ieq(filename, "OnionHEN.elf") ||
-           str_ieq(filename, "ftpsrv.elf") ||
-           str_ieq(filename, "ps5debug-NG.elf") ||
-           str_ieq(filename, "pldmgr.elf");
 }
 
 static int is_safe_filename(const char *name) {
@@ -307,9 +311,30 @@ static int send_elf_file(const char *filepath) {
 static void launch_title_uri(const char *title_id) {
     if (!title_id || !title_id[0])
         return;
-    char uri[128];
-    snprintf(uri, sizeof(uri), "psgm:play?titleid=%s", title_id);
-    sceSystemServiceLaunchWebBrowser(uri);
+
+    int user_prio = 256;
+    sceUserServiceInitialize(&user_prio);
+
+    int uid = 0;
+    if (sceUserServiceGetForegroundUser(&uid) != 0 || uid <= 0) {
+        uid = -1;
+    }
+
+    LncAppParam param;
+    memset(&param, 0, sizeof(param));
+    param.size = sizeof(param);
+    param.user_id = uid;
+    param.app_opt = 0;
+    param.crash_report = 0;
+    param.check_flag = 0;
+
+    sceLncUtilInitialize();
+    uint32_t app_id = sceLncUtilLaunchApp(title_id, NULL, &param);
+    sceLncUtilTerminate();
+
+    if ((int32_t)app_id <= 0) {
+        vmch_notify("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
+    }
 }
 
 static void trim_line(char *s) {
@@ -393,6 +418,7 @@ int main(void) {
     int ok_count = 0;
     int fail_count = 0;
     int no_auto_launch = 0;
+    int kstuff_sent = 0;
     while (fgets(line, sizeof(line), pf) != NULL) {
         trim_line(line);
         if (!line[0])
@@ -414,7 +440,9 @@ int main(void) {
         if (!is_safe_filename(line))
             continue;
 
-        if (warm && is_blocked_on_warm_boot(line))
+        /* Prevent duplicate kstuff.elf inside a single profile without blocking
+         * subsequent daemons (OnionHEN.elf, ps5debug-NG.elf, pldmgr.elf). */
+        if (kstuff_sent && str_ieq(line, "kstuff.elf"))
             continue;
 
         char elf_path[320];
@@ -422,7 +450,7 @@ int main(void) {
         if (send_elf_file(elf_path) == 0) {
             ok_count++;
             if (str_ieq(line, "kstuff.elf")) {
-                warm = 1;
+                kstuff_sent = 1;
             }
         } else {
             fail_count++;

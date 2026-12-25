@@ -76,7 +76,7 @@ $(INSTALLER_LOGO): assets/icon.svg
 
 $(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h
 	@mkdir -p $(dir $@)
-	$(CC) -Os -Wall -ffunction-sections -fdata-sections -Iinclude -I$(INSTALLER_COMMON) "-I$(TARGET)/include" $(LDFLAGS) -o $@ src/vice_runner.c "-L$(TARGET)/lib" -lSceSystemService
+	$(CC) -Os -Wall -ffunction-sections -fdata-sections -Iinclude -I$(INSTALLER_COMMON) "-I$(TARGET)/include" $(LDFLAGS) -o $@ src/vice_runner.c "-L$(TARGET)/lib" -lSceSystemService -lSceUserService
 	$(STRIP) $@
 	$(PYTHON) tools/verify_ps5_elf.py $@
 
