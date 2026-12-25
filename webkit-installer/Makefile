@@ -39,6 +39,8 @@ endif
 
 ELFLDR_TAG ?= v0.28-8e1af35
 ELFLDR_VIRTUAL := shared/elfldr-ps5-$(ELFLDR_TAG).elf
+RUNNER_ELF := build/vice_runner.elf
+RUNNER_VIRTUAL := vice-runner-$(BUILD_VERSION).elf
 HOST_PAYLOAD ?= $(ELF)
 HOST_PAYLOAD_VIRTUAL ?= $(if $(filter-out installer.elf,$(notdir $(HOST_PAYLOAD))),$(notdir $(HOST_PAYLOAD)),ViceMachine_WebKit_v$(BUILD_VERSION).elf)
 
@@ -72,7 +74,13 @@ $(INSTALLER_LOGO): assets/icon.svg
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-page: deps
+$(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h
+	@mkdir -p $(dir $@)
+	$(CC) -Os -Wall -ffunction-sections -fdata-sections -Iinclude -I$(INSTALLER_COMMON) "-I$(TARGET)/include" $(LDFLAGS) -o $@ src/vice_runner.c "-L$(TARGET)/lib" -lSceSystemService
+	$(STRIP) $@
+	$(PYTHON) tools/verify_ps5_elf.py $@
+
+page: deps $(RUNNER_ELF)
 	@mkdir -p build/autoloader
 	$(PYTHON) tools/build_modular_page.py \
 	    --output-dir build/autoloader \
@@ -80,7 +88,9 @@ page: deps
 	    --title "$(BUILD_TITLE)" \
 	    --version $(BUILD_VERSION) \
 	    --elfldr-name $(notdir $(ELFLDR_VIRTUAL)) \
-	    --elfldr-bin build/deps/elfldr.elf
+	    --elfldr-bin build/deps/elfldr.elf \
+	    --payload-name $(RUNNER_VIRTUAL) \
+	    --payload-bin $(RUNNER_ELF)
 
 registry: version page $(INSTALLER_LOGO)
 	rm -rf $(STAGE)
@@ -117,6 +127,6 @@ test:
 
 clean:
 	rm -rf $(STAGE) build/autoloader build/host
-	rm -f $(ELF) $(REGISTRY) include/vicemachine_version.h assets/param.json assets/icon0.png assets/icon.ico vice-machine-webkit-host.py
+	rm -f $(ELF) $(RUNNER_ELF) $(REGISTRY) include/vicemachine_version.h assets/param.json assets/icon0.png assets/icon.ico vice-machine-webkit-host.py
 
 .PHONY: all version print-version deps icons page registry host test clean

@@ -405,7 +405,7 @@
     window.requestAnimationFrame(pollGamepad);
   }
 
-  // Public runtime bridge consumed by payload orchestrator
+  // Public runtime bridge consumed by payload runner
   window.ViceMachineUI = {
     dataDir: DATA_DIR,
     gameTitleId: GAME_TITLE_ID,
@@ -418,6 +418,54 @@
     enterWarmBootGuard: enterWarmBootGuard,
     setProgress: update
   };
+
+  // Patch VMCH_PROFILE_SLOT inside vice-runner ELF ArrayBuffer with the chosen
+  // profile right after the 3-second countdown (or immediate Cross press).
+  var SLOT_PREFIX = 'VMCH_PROFILE_SLOT:';
+  var SLOT_TOTAL = 128;
+  function patchRunnerSlot(buffer, slotValue) {
+    var bytes = new Uint8Array(buffer.slice(0));
+    var needle = [];
+    for (var i = 0; i < SLOT_PREFIX.length; i++) needle.push(SLOT_PREFIX.charCodeAt(i));
+    var found = -1;
+    for (var pos = 0; pos <= bytes.length - SLOT_TOTAL; pos++) {
+      var match = true;
+      for (var j = 0; j < needle.length; j++) {
+        if (bytes[pos + j] !== needle[j]) { match = false; break; }
+      }
+      if (match) { found = pos; break; }
+    }
+    if (found < 0) return buffer;
+    var text = SLOT_PREFIX + String(slotValue || 'DEFAULT');
+    var maxChars = SLOT_TOTAL - 1;
+    for (var k = 0; k < SLOT_TOTAL; k++) {
+      bytes[found + k] = k < text.length && k < maxChars ? (text.charCodeAt(k) & 0xff) : 0;
+    }
+    return bytes.buffer;
+  }
+
+  if (typeof window.fetch === 'function') {
+    var nativeFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      var url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (/vice-runner-[^/]*\.elf(?:\?|$)/.test(url)) {
+        return window.ViceMachineUI.waitForProfileSelection().then(function (chosen) {
+          return nativeFetch(input, init).then(function (resp) {
+            if (!resp.ok) return resp;
+            return resp.arrayBuffer().then(function (buf) {
+              var patched = patchRunnerSlot(buf, chosen && chosen.id ? chosen.id : 'DEFAULT');
+              return new Response(patched, {
+                status: resp.status,
+                statusText: resp.statusText,
+                headers: resp.headers
+              });
+            });
+          });
+        });
+      }
+      return nativeFetch(input, init);
+    };
+  }
 
   function readLine(line) {
     var text = line.textContent || '';

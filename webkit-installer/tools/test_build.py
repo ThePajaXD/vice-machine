@@ -40,6 +40,9 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "confirm=all-webkit-apps")
     assert_not_contains(os.path.join(ROOT, "src", "main.c"), "/data/ps5_autoloader")
     assert_not_contains(os.path.join(ROOT, "src", "http_server.c"), "/data/ps5_autoloader")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PROFILE_SLOT:")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "is_blocked_on_warm_boot")
+    assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/data/ps5_autoloader")
 
     # 3. Frontend checks (pointer, installer, host, launcher)
     for rel in (
