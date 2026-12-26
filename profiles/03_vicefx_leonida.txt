@@ -1,5 +1,6 @@
 # Vice Machine (VMCH00001) — Profile 03: ViceFX FSR4 Lite (120Hz, sin FG) + Leonida v0.7.1
-# Enforces 120Hz + FSR4 + fg=0 (gens0) flags before launching ps5-vicefx.elf + Leonida.
+# Launches GTA VI BEFORE ps5debug-NG/Leonida so ViceFX claims 0x8f6b000 cleanly with zero 25s delay,
+# then waits for ViceFX to enter the world (@wait-vicefx) before injecting ps5debug-NG + Leonida.
 # @rmdir /data/viceFx/ps5-fg-gens1
 # @rmdir /data/viceFx/ps5-fg-gens2
 # @rmdir /data/viceFx/ps5-fg-upscaler-taa
@@ -24,12 +25,13 @@ kstuff.elf
 !7000
 OnionHEN.elf
 !3000
-ps5debug-NG.elf
-!1000
 vrr-on.elf
 !1000
 ps5-vicefx.elf
 !1000
 pldmgr.elf
-!1500
+# @launch-now PPSA38500
+# @wait-vicefx 180
+ps5debug-NG.elf
+!1000
 LeonidaLoader_v0.7.1.elf

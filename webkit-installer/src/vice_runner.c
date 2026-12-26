@@ -48,6 +48,7 @@
 #define VMCH_DRAIN_TIMEOUT_MS 150
 #define VMCH_RETRY_BACKOFF_US 1500000
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
+#define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -61,6 +62,9 @@ __attribute__((used)) volatile char vmch_profile_slot[VMCH_SLOT_LEN] =
 static uint8_t g_stream_buf[VMCH_STREAM_CHUNK];
 static FILE *g_log_fp = NULL;
 static uint64_t g_start_ms = 0;
+static time_t g_vfx_before_mtime = 0;
+static char g_vfx_before_snap[256] = {0};
+static int g_vfx_snap_taken = 0;
 
 typedef struct {
     uint32_t size;
@@ -339,7 +343,12 @@ static int is_safe_flag_path(const char *path) {
     return 0;
 }
 
+static void snapshot_vfx_status(void);
+static int wait_for_vicefx_ready(int timeout_sec);
+static void launch_title_uri(const char *title_id);
+
 static void handle_profile_directive(const char *line, int *no_auto_launch,
+                                     int *launched_early, int *post_aborted,
                                      char *launch_title, size_t title_len) {
     const char *p = line + 1;
     while (*p && isspace((unsigned char)*p))
@@ -350,6 +359,36 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
     if (strncmp(p, "@no-auto-launch", 15) == 0 &&
         (p[15] == '\0' || isspace((unsigned char)p[15]))) {
         *no_auto_launch = 1;
+        return;
+    }
+
+    if (strncmp(p, "@launch-now", 11) == 0 &&
+        (p[11] == '\0' || isspace((unsigned char)p[11]))) {
+        const char *arg = p + 11;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        if (*arg && is_safe_title_id(arg)) {
+            snprintf(launch_title, title_len, "%s", arg);
+        }
+        if (!*launched_early && launch_title[0]) {
+            snapshot_vfx_status();
+            vmch_notify("Vice Machine: abriendo %s (esperando ViceFX)...", launch_title);
+            launch_title_uri(launch_title);
+            *launched_early = 1;
+        }
+        return;
+    }
+
+    if (strncmp(p, "@wait-vicefx", 12) == 0 &&
+        (p[12] == '\0' || isspace((unsigned char)p[12]))) {
+        const char *arg = p + 12;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        int sec = *arg ? atoi(arg) : 180;
+        if (wait_for_vicefx_ready(sec) != 0) {
+            vmch_notify("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
+            *post_aborted = 1;
+        }
         return;
     }
 
@@ -718,6 +757,60 @@ static void dismiss_webkit_to_home(void) {
     usleep(150000);
 }
 
+static int read_vfx_status_snap(time_t *out_mtime, char *out_buf, size_t out_len) {
+    struct stat st;
+    if (stat(VMCH_VFX_STATUS_PATH, &st) != 0) {
+        if (out_mtime) *out_mtime = 0;
+        if (out_buf && out_len > 0) out_buf[0] = '\0';
+        return 0;
+    }
+    if (out_mtime) *out_mtime = st.st_mtime;
+    if (out_buf && out_len > 0) {
+        out_buf[0] = '\0';
+        FILE *f = fopen(VMCH_VFX_STATUS_PATH, "rb");
+        if (f) {
+            size_t n = fread(out_buf, 1, out_len - 1, f);
+            out_buf[n] = '\0';
+            fclose(f);
+        }
+    }
+    return 1;
+}
+
+static void snapshot_vfx_status(void) {
+    read_vfx_status_snap(&g_vfx_before_mtime, g_vfx_before_snap, sizeof(g_vfx_before_snap));
+    g_vfx_snap_taken = 1;
+}
+
+/* Wait until ViceFX writes a fresh ps5-fg-status.txt (confirming module.img
+ * already claimed 0x8f6b000 and entered the game world) before injecting
+ * post-launch payloads like ps5debug-NG.elf and LeonidaLoader_v0.7.1.elf. */
+static int wait_for_vicefx_ready(int timeout_sec) {
+    if (timeout_sec < 5) timeout_sec = 5;
+    if (timeout_sec > 300) timeout_sec = 300;
+    if (!g_vfx_snap_taken) snapshot_vfx_status();
+
+    run_log("wait-vicefx start timeout=%ds before_mtime=%lld",
+            timeout_sec, (long long)g_vfx_before_mtime);
+    uint64_t deadline = mono_ms() + (uint64_t)timeout_sec * 1000ULL;
+    char cur_buf[256];
+    while (mono_ms() < deadline) {
+        time_t cur_mtime = 0;
+        if (read_vfx_status_snap(&cur_mtime, cur_buf, sizeof(cur_buf))) {
+            int changed = (cur_mtime != g_vfx_before_mtime) ||
+                          (strcmp(cur_buf, g_vfx_before_snap) != 0);
+            if (changed && strstr(cur_buf, "v=1 ") != NULL) {
+                run_log("wait-vicefx ready mtime=%lld (settling 2s)", (long long)cur_mtime);
+                usleep(2000000);
+                return 0;
+            }
+        }
+        usleep(500000);
+    }
+    run_log("wait-vicefx timeout after %ds", timeout_sec);
+    return -1;
+}
+
 static void launch_title_uri(const char *title_id) {
     if (!title_id || !title_id[0])
         return;
@@ -850,6 +943,8 @@ int main(void) {
     int ok_count = 0;
     int fail_count = 0;
     int no_auto_launch = 0;
+    int launched_early = 0;
+    int post_aborted = 0;
     int kstuff_sent = 0;
     int aborted = 0;
     while (fgets(line, sizeof(line), pf) != NULL) {
@@ -857,7 +952,10 @@ int main(void) {
         if (!line[0])
             continue;
         if (line[0] == '#') {
-            handle_profile_directive(line, &no_auto_launch, launch_title, sizeof(launch_title));
+            handle_profile_directive(line, &no_auto_launch, &launched_early,
+                                     &post_aborted, launch_title, sizeof(launch_title));
+            if (post_aborted)
+                break;
             continue;
         }
 
@@ -920,17 +1018,19 @@ int main(void) {
             ok_count, fail_count, aborted, no_auto_launch);
 
     if (!aborted) {
-        if (fail_count == 0) {
-            if (!no_auto_launch && launch_title[0]) {
+        if (fail_count == 0 && !post_aborted) {
+            if (launched_early) {
+                vmch_notify("Vice Machine listo (%d payloads)\nViceFX + servicios activos", ok_count);
+            } else if (!no_auto_launch && launch_title[0]) {
                 vmch_notify("Vice Machine listo (%d payloads)\nAbriendo %s...", ok_count, launch_title);
             } else {
                 vmch_notify("Vice Machine listo (%d payloads)\nOrbis OS operativo", ok_count);
             }
-        } else {
+        } else if (fail_count > 0) {
             vmch_notify("Vice Machine: %d OK, %d omitidos/error (ver last_run.log)", ok_count, fail_count);
         }
 
-        if (!no_auto_launch && launch_title[0]) {
+        if (!launched_early && !no_auto_launch && launch_title[0]) {
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
             launch_title_uri(launch_title);

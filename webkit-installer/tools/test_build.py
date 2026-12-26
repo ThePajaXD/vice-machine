@@ -58,6 +58,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@no-auto-launch")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@mkdir")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@rmdir")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@launch-now")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@wait-vicefx")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@launch")
     assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/data/ps5_autoloader")
     assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/tmp/")

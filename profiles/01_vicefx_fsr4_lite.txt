@@ -1,6 +1,6 @@
 # Vice Machine (VMCH00001) — Profile 01: ViceFX FSR4 Lite (120Hz, sin FG, Default)
-# Enforces 120Hz + FSR4 + fg=0 (gens0) flags before launching ps5-vicefx.elf.
-# FW 13.60 safe delays preserved: !5000 before kstuff, !7000 before OnionHEN, !3000 after OnionHEN.
+# Enforces 120Hz + FSR4 + fg=0 (gens0) + L1+R1+Touchpad menu key before launching ps5-vicefx.elf.
+# Launches GTA VI BEFORE ps5debug-NG so ViceFX skips the 25s port-744 delay and loads cleanly first.
 # @rmdir /data/viceFx/ps5-fg-gens1
 # @rmdir /data/viceFx/ps5-fg-gens2
 # @rmdir /data/viceFx/ps5-fg-upscaler-taa
@@ -25,10 +25,11 @@ kstuff.elf
 !7000
 OnionHEN.elf
 !3000
-ps5debug-NG.elf
-!1000
 vrr-on.elf
 !1000
 ps5-vicefx.elf
 !1000
 pldmgr.elf
+# @launch-now PPSA38500
+# @wait-vicefx 180
+ps5debug-NG.elf

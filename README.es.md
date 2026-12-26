@@ -51,7 +51,7 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 ## Estado
 
-**v0.3.0 (Estable)** — Launcher WebKit optimizado en RAM con logo `/brand-icon.png` cacheado offline (`128×128`), cuenta regresiva configurable con `L2`/`R2` (`1s/2s/3s/Manual`, default `2s`), control D-Pad + stick izquierdo, 4 perfiles 120 Hz sin FG (`# @mkdir`/`# @rmdir`/`# @launch`, menú ViceFX en `L1+R1+Touchpad` sin choque con Focus `L3+R3`), streaming de ELFs en 64 KiB (`~22 s` cadena completa de 8 payloads en FW 13.60), cierre inmediato de WebKit hacia Home (`libSceShellUIUtil`), guardia en caliente 100% operativa (`Lanzar solo Leonida` / `Abrir GTA VI`), `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
+**v0.3.1 (Estable)** — Launcher WebKit optimizado en RAM con logo `/brand-icon.png` cacheado offline (`128×128`), cuenta regresiva configurable con `L2`/`R2` (`1s/2s/3s/Manual`, default `2s`), control D-Pad + stick izquierdo, 4 perfiles 120 Hz sin FG (`# @mkdir`/`# @rmdir`/`# @launch-now`/`# @wait-vicefx`: ViceFX carga primero en `0x8f6b000` sin espera de 25 s ni choque y luego inyecta `ps5debug-NG` + `LeonidaLoader`, menú ViceFX en `L1+R1+Touchpad`), streaming de ELFs en 64 KiB, cierre inmediato de WebKit hacia Home (`libSceShellUIUtil`), guardia en caliente 100% operativa, `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 
