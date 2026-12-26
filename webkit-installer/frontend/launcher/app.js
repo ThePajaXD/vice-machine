@@ -196,18 +196,31 @@
   var remaining = DEFAULT_COUNTDOWN;
   var countdownTimer = null;
   var percent = 0;
+  var lastMessage = '';
+  var lastState = '';
   var finished = false;
   var selectionResolve = null;
   var guardCallbacks = {};
+  var gamepadRafId = 0;
 
   function update(next, message, state) {
-    percent = Math.max(percent, next);
-    bar.style.width = percent + '%';
-    label.textContent = message;
-    progress.setAttribute('aria-valuenow', String(percent));
-    progress.setAttribute('aria-valuetext', message);
-    progress.setAttribute('data-state', state || 'running');
-    if (state === 'error' && loader.className.indexOf('show-log') < 0) {
+    var nextPct = Math.max(percent, next);
+    var nextState = state || 'running';
+    if (nextPct !== percent) {
+      percent = nextPct;
+      bar.style.width = percent + '%';
+      progress.setAttribute('aria-valuenow', String(percent));
+    }
+    if (message !== lastMessage) {
+      lastMessage = message;
+      label.textContent = message;
+      progress.setAttribute('aria-valuetext', message);
+    }
+    if (nextState !== lastState) {
+      lastState = nextState;
+      progress.setAttribute('data-state', nextState);
+    }
+    if (nextState === 'error' && loader.className.indexOf('show-log') < 0) {
       loader.className += ' show-log';
     }
   }
@@ -298,6 +311,7 @@
     if (mode !== 'select') return;
     mode = 'launching';
     stopCountdown();
+    stopGamepad();
     countdownBadge.className = '';
     countdownBadge.textContent = 'Ejecutando…';
     renderSelection();
@@ -313,6 +327,7 @@
   function enterWarmBootGuard(opts) {
     mode = 'guard';
     stopCountdown();
+    startGamepad();
     profileSection.style.display = 'none';
     guardPanel.className = 'visible';
     guardCallbacks = opts || {};
@@ -379,26 +394,37 @@
     }
   });
 
-  // DualSense Gamepad polling (standard W3C Gamepad mapping on PS5 WebKit)
-  var prevButtons = {};
+  // DualSense Gamepad polling (standard W3C Gamepad mapping on PS5 WebKit).
+  // Runs only during interactive states ('select' / 'guard') so 0% CPU is spent
+  // on rAF polling while the WebKit exploit or ELF streaming is active.
+  var prevButtons = new Uint8Array(18);
+  function buttonEdge(buttons, idx) {
+    var now = (buttons[idx] && buttons[idx].pressed) ? 1 : 0;
+    var edge = now && !prevButtons[idx];
+    prevButtons[idx] = now;
+    return edge;
+  }
+  function stopGamepad() {
+    if (gamepadRafId && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(gamepadRafId);
+    }
+    gamepadRafId = 0;
+  }
   function pollGamepad() {
+    gamepadRafId = 0;
+    if (mode !== 'select' && mode !== 'guard') return;
     try {
-      var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      var pads = navigator.getGamepads ? navigator.getGamepads() : null;
       var pad = pads && pads[0];
       if (pad && pad.buttons) {
-        var pressed = function (i) {
-          var now = !!(pad.buttons[i] && pad.buttons[i].pressed);
-          var edge = now && !prevButtons[i];
-          prevButtons[i] = now;
-          return edge;
-        };
-        var up = pressed(12) || pressed(4);     // D-Pad Up or L1
-        var down = pressed(13) || pressed(5);   // D-Pad Down or R1
-        var left = pressed(14);                 // D-Pad Left
-        var right = pressed(15);                // D-Pad Right
-        var cross = pressed(0);                 // Cross
-        var circle = pressed(1);                // Circle
-        var triangle = pressed(3);              // Triangle
+        var b = pad.buttons;
+        var up = buttonEdge(b, 12) || buttonEdge(b, 4);    // D-Pad Up or L1
+        var down = buttonEdge(b, 13) || buttonEdge(b, 5);  // D-Pad Down or R1
+        var left = buttonEdge(b, 14);                      // D-Pad Left
+        var right = buttonEdge(b, 15);                     // D-Pad Right
+        var cross = buttonEdge(b, 0);                      // Cross
+        var circle = buttonEdge(b, 1);                     // Circle
+        var triangle = buttonEdge(b, 3);                   // Triangle
 
         if (triangle) toggleLogs();
         if (mode === 'select') {
@@ -419,11 +445,17 @@
         }
       }
     } catch (e) { }
-    window.requestAnimationFrame(pollGamepad);
+    if ((mode === 'select' || mode === 'guard') && typeof window.requestAnimationFrame === 'function') {
+      gamepadRafId = window.requestAnimationFrame(pollGamepad);
+    }
   }
-  if (typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(pollGamepad);
+  function startGamepad() {
+    if (gamepadRafId || typeof window.requestAnimationFrame !== 'function') return;
+    if (mode !== 'select' && mode !== 'guard') return;
+    gamepadRafId = window.requestAnimationFrame(pollGamepad);
   }
+  window.addEventListener('gamepadconnected', startGamepad);
+  startGamepad();
 
   // Public runtime bridge consumed by payload runner
   window.ViceMachineUI = {
@@ -439,29 +471,38 @@
     setProgress: update
   };
 
-  // Patch VMCH_PROFILE_SLOT inside vice-runner ELF ArrayBuffer with the chosen
-  // profile right after the 3-second countdown (or immediate Cross press).
+  // Patch VMCH_PROFILE_SLOT in-place inside vice-runner ELF ArrayBuffer with
+  // the chosen profile right after countdown (or immediate Cross press).
   var SLOT_PREFIX = 'VMCH_PROFILE_SLOT:';
   var SLOT_TOTAL = 128;
+  var SLOT_NEEDLE = new Uint8Array(SLOT_PREFIX.length);
+  for (var n = 0; n < SLOT_PREFIX.length; n++) SLOT_NEEDLE[n] = SLOT_PREFIX.charCodeAt(n);
+
   function patchRunnerSlot(buffer, slotValue) {
-    var bytes = new Uint8Array(buffer.slice(0));
-    var needle = [];
-    for (var i = 0; i < SLOT_PREFIX.length; i++) needle.push(SLOT_PREFIX.charCodeAt(i));
+    var bytes = new Uint8Array(buffer);
+    var limit = bytes.length - SLOT_TOTAL;
     var found = -1;
-    for (var pos = 0; pos <= bytes.length - SLOT_TOTAL; pos++) {
+    var pos = 0;
+    while (pos <= limit) {
+      pos = bytes.indexOf(SLOT_NEEDLE[0], pos);
+      if (pos < 0 || pos > limit) break;
       var match = true;
-      for (var j = 0; j < needle.length; j++) {
-        if (bytes[pos + j] !== needle[j]) { match = false; break; }
+      for (var j = 1; j < SLOT_NEEDLE.length; j++) {
+        if (bytes[pos + j] !== SLOT_NEEDLE[j]) { match = false; break; }
       }
       if (match) { found = pos; break; }
+      pos += 1;
     }
-    if (found < 0) return buffer;
+    if (found < 0) {
+      el('div', null, output, '[VMCH] Aviso: VMCH_PROFILE_SLOT no encontrado; usando DEFAULT', 'log-line log-warn');
+      return buffer;
+    }
     var text = SLOT_PREFIX + String(slotValue || 'DEFAULT');
     var maxChars = SLOT_TOTAL - 1;
     for (var k = 0; k < SLOT_TOTAL; k++) {
       bytes[found + k] = k < text.length && k < maxChars ? (text.charCodeAt(k) & 0xff) : 0;
     }
-    return bytes.buffer;
+    return buffer;
   }
 
   if (typeof window.fetch === 'function') {
@@ -493,8 +534,16 @@
     var summary = /queue finished: \d+\/\d+ completed, (\d+) failed/.exec(text);
     if (summary) {
       finished = true;
-      if (Number(summary[1]) !== 0) update(percent, 'Error en arranque. Revisa el log.', 'error');
-      else if (mode !== 'guard') update(100, 'Cadena completada — listo para GTA VI (' + GAME_TITLE_ID + ').', 'done');
+      if (Number(summary[1]) !== 0) {
+        mode = 'error';
+        stopGamepad();
+        update(percent, 'Error en arranque. Revisa el log.', 'error');
+      } else if (mode !== 'guard') {
+        mode = 'done';
+        stopGamepad();
+        update(100, 'Cadena completada — listo para GTA VI (' + GAME_TITLE_ID + ').', 'done');
+      }
+      observer.disconnect();
       return;
     }
     if (/already active on 127\.0\.0\.1:9021|already jailbroken \(uid 0\)/i.test(text)) {

@@ -12,6 +12,7 @@
       "framegen": "OFF (gens0)",
       "flags": [
         "gens0",
+        "codemem-on",
         "f5-nodyn",
         "upscaler-fsr4",
         "render-1080",

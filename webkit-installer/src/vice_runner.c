@@ -2,24 +2,32 @@
  * Vice Machine Profile Runner (vice_runner.elf)
  * Author: @ThePajaXD (MIT License)
  *
- * Native PS5 ELF that executes a selected /data/vice_machine/profiles/*.txt
- * chain sequentially from /data/vice_machine/payloads/, enforces the native
- * RAM-only Anti-Double-kstuff Guard (sysctl process scan + loopback port check),
- * respects per-profile `# @no-auto-launch` directives, and launches GTA VI
- * (PPSA38500) on GTA VI profiles once complete.
+ * Native PS5 ELF that executes a selected profile in /data/vice_machine/profiles/
+ * sequentially from /data/vice_machine/payloads/, streams ELFs in fixed
+ * 64 KiB chunks to elfldr (:9021) with timeouts/retries/half-close sync,
+ * enforces the native RAM-only Anti-Double-kstuff Guard (sysctl process scan +
+ * non-blocking loopback port check), writes a flushed/fsynced run log to
+ * /data/vice_machine/last_run.log, respects `# @no-auto-launch`, and launches
+ * GTA VI (PPSA38500) via sceLncUtilLaunchApp once complete.
  */
 
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "vicemachine.h"
@@ -28,10 +36,29 @@
 #define VMCH_FTP_PORT 2121
 #define VMCH_SLOT_PREFIX "VMCH_PROFILE_SLOT:"
 #define VMCH_SLOT_LEN 128
+#define VMCH_STREAM_CHUNK 65536
+#define VMCH_MAX_ELF_SIZE (128UL * 1024UL * 1024UL)
+#define VMCH_CONNECT_ATTEMPTS 40
+#define VMCH_CONNECT_INTERVAL_US 250000
+#define VMCH_CONNECT_TIMEOUT_MS 500
+#define VMCH_PROBE_TIMEOUT_MS 300
+#define VMCH_SND_TIMEOUT_SEC 10
+#define VMCH_RCV_TIMEOUT_SEC 3
+#define VMCH_RETRY_BACKOFF_US 1500000
+#define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 /* Patchable in-memory slot filled by frontend/launcher/app.js before handoff. */
 __attribute__((used)) volatile char vmch_profile_slot[VMCH_SLOT_LEN] =
     VMCH_SLOT_PREFIX "DEFAULT";
+
+/* Fixed 64 KiB streaming buffer (avoids 37+ MiB malloc OOM on OnionHEN.elf). */
+static uint8_t g_stream_buf[VMCH_STREAM_CHUNK];
+static FILE *g_log_fp = NULL;
+static uint64_t g_start_ms = 0;
 
 typedef struct {
     uint32_t size;
@@ -48,6 +75,41 @@ extern int sceUserServiceGetForegroundUser(int *);
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilTerminate(void);
 extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
+
+static uint64_t mono_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
+}
+
+static void run_log_open(void) {
+    g_start_ms = mono_ms();
+    g_log_fp = fopen(VMCH_LOG_PATH, "wb");
+}
+
+static void run_log(const char *fmt, ...) {
+    if (!g_log_fp)
+        return;
+    uint64_t elapsed = mono_ms() - g_start_ms;
+    fprintf(g_log_fp, "[+%llums] ", (unsigned long long)elapsed);
+    va_list args;
+    va_start(args, fmt);
+    vfprintf(g_log_fp, fmt, args);
+    va_end(args);
+    fputc('\n', g_log_fp);
+    fflush(g_log_fp);
+    fsync(fileno(g_log_fp));
+}
+
+static void run_log_close(void) {
+    if (g_log_fp) {
+        fflush(g_log_fp);
+        fsync(fileno(g_log_fp));
+        fclose(g_log_fp);
+        g_log_fp = NULL;
+    }
+}
 
 static void vmch_notify(const char *fmt, ...) {
     notify_request_t req;
@@ -87,10 +149,17 @@ static int str_icontains(const char *haystack, const char *needle) {
     return 0;
 }
 
-static int tcp_port_open(uint16_t port) {
+static int connect_loopback_timeout(uint16_t port, int timeout_ms, int *out_errno) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-        return 0;
+    if (fd < 0) {
+        if (out_errno) *out_errno = errno;
+        return -1;
+    }
+
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) {
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
 
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
@@ -98,14 +167,57 @@ static int tcp_port_open(uint16_t port) {
     addr.sin_port = htons(port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    int ok = (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    int rc = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+    if (rc < 0) {
+        if (errno != EINPROGRESS) {
+            if (out_errno) *out_errno = errno;
+            close(fd);
+            return -1;
+        }
+
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        pfd.revents = 0;
+
+        int pr;
+        do {
+            pr = poll(&pfd, 1, timeout_ms);
+        } while (pr < 0 && errno == EINTR);
+
+        if (pr <= 0) {
+            if (out_errno) *out_errno = (pr == 0) ? ETIMEDOUT : errno;
+            close(fd);
+            return -1;
+        }
+
+        int so_err = 0;
+        socklen_t so_len = sizeof(so_err);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &so_len) < 0 || so_err != 0) {
+            if (out_errno) *out_errno = (so_err != 0) ? so_err : errno;
+            close(fd);
+            return -1;
+        }
+    }
+
+    if (flags >= 0) {
+        fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+    }
+    if (out_errno) *out_errno = 0;
+    return fd;
+}
+
+static int tcp_port_open(uint16_t port) {
+    int fd = connect_loopback_timeout(port, VMCH_PROBE_TIMEOUT_MS, NULL);
+    if (fd < 0)
+        return 0;
     close(fd);
-    return ok;
+    return 1;
 }
 
 /* RAM-only KERN_PROC_ALL scan (resets automatically on cold boot; does not
- * depend on /tmp, which does not exist on Orbis OS). */
-static int has_active_session_process(void) {
+ * rely on transient filesystem markers). */
+static int has_active_session_process(char *matched_out, size_t matched_len) {
     int mib[4] = {1, 14, 8, 0};
     pid_t mypid = getpid();
     size_t buf_size = 0;
@@ -118,20 +230,27 @@ static int has_active_session_process(void) {
 
     int found = 0;
     if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
-        for (uint8_t *ptr = buf; ptr + 448 < (buf + buf_size);) {
-            int ki_structsize = *(int *)ptr;
-            if (ki_structsize <= 0)
+        const uint8_t *end = buf + buf_size;
+        for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
+            int ki_structsize = *(const int *)ptr;
+            if (ki_structsize < 467 || ptr + ki_structsize > end)
                 break;
-            pid_t ki_pid = *(pid_t *)&ptr[72];
-            char *ki_tdname = (char *)&ptr[447];
+
+            pid_t ki_pid = *(const pid_t *)(ptr + 72);
+            char tdname[24];
+            memcpy(tdname, ptr + 447, 19);
+            tdname[19] = '\0';
             ptr += ki_structsize;
 
             if (ki_pid == mypid)
                 continue;
-            if (str_icontains(ki_tdname, "ftpsrv") ||
-                str_icontains(ki_tdname, "kstuff") ||
-                str_icontains(ki_tdname, "onionhen") ||
-                str_icontains(ki_tdname, "pldmgr")) {
+            if (str_icontains(tdname, "ftpsrv") ||
+                str_icontains(tdname, "kstuff") ||
+                str_icontains(tdname, "onionhen") ||
+                str_icontains(tdname, "pldmgr")) {
+                if (matched_out && matched_len > 0) {
+                    snprintf(matched_out, matched_len, "%s", tdname);
+                }
                 found = 1;
                 break;
             }
@@ -142,11 +261,20 @@ static int has_active_session_process(void) {
     return found;
 }
 
-static int is_warm_session(void) {
-    if (tcp_port_open(VMCH_FTP_PORT))
+static int is_warm_session(char *reason_out, size_t reason_len) {
+    if (tcp_port_open(VMCH_FTP_PORT)) {
+        if (reason_out && reason_len > 0)
+            snprintf(reason_out, reason_len, "port:%d", VMCH_FTP_PORT);
         return 1;
-    if (has_active_session_process())
+    }
+    char proc_name[32] = {0};
+    if (has_active_session_process(proc_name, sizeof(proc_name))) {
+        if (reason_out && reason_len > 0)
+            snprintf(reason_out, reason_len, "proc:%s", proc_name);
         return 1;
+    }
+    if (reason_out && reason_len > 0)
+        snprintf(reason_out, reason_len, "cold");
     return 0;
 }
 
@@ -233,78 +361,155 @@ static void load_config(char *default_profile, size_t prof_len,
     }
 }
 
-static int send_elf_file(const char *filepath) {
-    FILE *f = fopen(filepath, "rb");
-    if (!f)
-        return -1;
+static void tune_elfldr_socket(int fd) {
+    int one = 1;
+#ifdef TCP_NODELAY
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#endif
+#ifdef SO_NOSIGPIPE
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    int sndbuf = 256 * 1024;
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
 
-    if (fseek(f, 0, SEEK_END) != 0) {
+    struct timeval tv_snd;
+    tv_snd.tv_sec = VMCH_SND_TIMEOUT_SEC;
+    tv_snd.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv_snd, sizeof(tv_snd));
+
+    struct timeval tv_rcv;
+    tv_rcv.tv_sec = VMCH_RCV_TIMEOUT_SEC;
+    tv_rcv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_rcv, sizeof(tv_rcv));
+}
+
+static int send_all(int fd, const uint8_t *buf, size_t len, int *out_errno) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t w = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR)
+                continue;
+            if (out_errno) *out_errno = (w < 0) ? errno : EPIPE;
+            return -1;
+        }
+        sent += (size_t)w;
+    }
+    return 0;
+}
+
+static int send_elf_file_once(const char *filepath, size_t *out_bytes, int *out_errno) {
+    if (out_bytes) *out_bytes = 0;
+    if (out_errno) *out_errno = 0;
+
+    FILE *f = fopen(filepath, "rb");
+    if (!f) {
+        if (out_errno) *out_errno = errno;
+        return -1;
+    }
+
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0) {
+        if (out_errno) *out_errno = errno;
         fclose(f);
         return -1;
     }
-    long size = ftell(f);
-    if (size < 64 || size > 64 * 1024 * 1024) {
+    if (st.st_size < 64 || (unsigned long)st.st_size > VMCH_MAX_ELF_SIZE) {
         fclose(f);
         return -2;
     }
-    rewind(f);
+    size_t expected_size = (size_t)st.st_size;
 
-    uint8_t *buf = malloc((size_t)size);
-    if (!buf) {
-        fclose(f);
-        return -3;
-    }
-    if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
-        free(buf);
+    /* Validate ELF magic from first 64 KiB chunk before opening a socket. */
+    size_t first_n = fread(g_stream_buf, 1, VMCH_STREAM_CHUNK, f);
+    if (first_n < 4) {
+        if (out_errno) *out_errno = errno;
         fclose(f);
         return -4;
     }
-    fclose(f);
-
-    if (buf[0] != 0x7f || buf[1] != 'E' || buf[2] != 'L' || buf[3] != 'F') {
-        free(buf);
+    if (g_stream_buf[0] != 0x7f || g_stream_buf[1] != 'E' ||
+        g_stream_buf[2] != 'L'  || g_stream_buf[3] != 'F') {
+        fclose(f);
         return -5;
     }
 
     int fd = -1;
-    for (int attempt = 0; attempt < 25; attempt++) {
-        fd = socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) {
-            usleep(200000);
-            continue;
-        }
-        struct sockaddr_in addr;
-        memset(&addr, 0, sizeof(addr));
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(VMCH_ELFLDR_PORT);
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0)
+    int last_err = 0;
+    for (int attempt = 0; attempt < VMCH_CONNECT_ATTEMPTS; attempt++) {
+        fd = connect_loopback_timeout(VMCH_ELFLDR_PORT, VMCH_CONNECT_TIMEOUT_MS, &last_err);
+        if (fd >= 0)
             break;
-        close(fd);
-        fd = -1;
-        usleep(200000);
+        usleep(VMCH_CONNECT_INTERVAL_US);
     }
-
     if (fd < 0) {
-        free(buf);
+        if (out_errno) *out_errno = last_err;
+        fclose(f);
         return -6;
     }
 
-    size_t sent = 0;
+    tune_elfldr_socket(fd);
+
     int rc = 0;
-    while (sent < (size_t)size) {
-        ssize_t w = send(fd, buf + sent, (size_t)size - sent, 0);
-        if (w <= 0) {
-            if (w < 0 && errno == EINTR)
-                continue;
-            rc = -7;
-            break;
+    size_t total_sent = 0;
+    if (send_all(fd, g_stream_buf, first_n, &last_err) != 0) {
+        rc = -7;
+    } else {
+        total_sent += first_n;
+        while (total_sent < expected_size) {
+            size_t n = fread(g_stream_buf, 1, VMCH_STREAM_CHUNK, f);
+            if (n == 0) {
+                last_err = ferror(f) ? errno : EIO;
+                rc = -4;
+                break;
+            }
+            if (send_all(fd, g_stream_buf, n, &last_err) != 0) {
+                rc = -7;
+                break;
+            }
+            total_sent += n;
         }
-        sent += (size_t)w;
+    }
+
+    if (rc == 0) {
+        /* Half-close write side so elfldr sees clean EOF and finishes reading. */
+        shutdown(fd, SHUT_WR);
+        uint8_t drain[64];
+        for (;;) {
+            ssize_t r = recv(fd, drain, sizeof(drain), 0);
+            if (r == 0)
+                break;
+            if (r < 0) {
+                if (errno == EINTR)
+                    continue;
+                break;
+            }
+        }
     }
 
     close(fd);
-    free(buf);
+    fclose(f);
+    if (out_bytes) *out_bytes = total_sent;
+    if (out_errno) *out_errno = last_err;
+    return rc;
+}
+
+static int send_elf_file(const char *filepath, int max_retries,
+                         size_t *out_bytes, int *out_errno) {
+    int attempts = max_retries < 1 ? 1 : max_retries;
+    int rc = -1;
+    for (int i = 1; i <= attempts; i++) {
+        rc = send_elf_file_once(filepath, out_bytes, out_errno);
+        if (rc == 0)
+            return 0;
+        /* Only retry transient TCP connect/send failures. */
+        if (rc != -6 && rc != -7)
+            return rc;
+        if (i < attempts) {
+            run_log("retry %d/%d for %s after rc=%d errno=%d",
+                    i + 1, attempts, filepath, rc, out_errno ? *out_errno : 0);
+            usleep(VMCH_RETRY_BACKOFF_US);
+        }
+    }
     return rc;
 }
 
@@ -332,6 +537,7 @@ static void launch_title_uri(const char *title_id) {
     uint32_t app_id = sceLncUtilLaunchApp(title_id, NULL, &param);
     sceLncUtilTerminate();
 
+    run_log("launch title=%s uid=%d app_id=0x%08x", title_id, uid, app_id);
     if ((int32_t)app_id <= 0) {
         vmch_notify("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
     }
@@ -364,6 +570,8 @@ static void read_slot_value(char *out, size_t out_len) {
 }
 
 int main(void) {
+    run_log_open();
+
     char default_profile[128];
     char launch_title[64];
     int launch_delay_sec = 2;
@@ -373,29 +581,40 @@ int main(void) {
 
     char slot_val[96];
     read_slot_value(slot_val, sizeof(slot_val));
+    run_log("start version=%s slot=%s default=%s title=%s delay=%ds",
+            VMCH_VERSION, slot_val, default_profile, launch_title, launch_delay_sec);
 
-    int warm = is_warm_session();
-
-    /* On-demand warm-boot actions */
+    /* Fast path: on-demand warm-boot actions skip warm-session probe. */
     if (strcmp(slot_val, "ACTION:LEONIDA") == 0) {
         char path[256];
+        size_t sent = 0;
+        int err = 0;
         snprintf(path, sizeof(path), "%s/payloads/LeonidaLoader_v0.7.1.elf", VMCH_DATA_DIR);
-        if (send_elf_file(path) == 0) {
+        int rc = send_elf_file(path, 2, &sent, &err);
+        run_log("action=LEONIDA rc=%d bytes=%zu errno=%d", rc, sent, err);
+        if (rc == 0) {
             vmch_notify("Vice Machine: Leonida v0.7.1 lanzado");
+            run_log_close();
             return 0;
         }
-        vmch_notify("Vice Machine: falta LeonidaLoader_v0.7.1.elf en %s/payloads/", VMCH_DATA_DIR);
+        vmch_notify("Vice Machine: error Leonida (rc=%d) en %s/payloads/", rc, VMCH_DATA_DIR);
+        run_log_close();
         return 1;
     }
 
     if (strcmp(slot_val, "ACTION:LAUNCH_GAME") == 0) {
         launch_title_uri(launch_title);
+        run_log_close();
         return 0;
     }
 
     /* Native RAM-only Anti-Double-kstuff Guard */
+    char warm_reason[48] = {0};
+    int warm = is_warm_session(warm_reason, sizeof(warm_reason));
+    run_log("session=%s", warm_reason);
     if (warm) {
-        vmch_notify("Vice Machine: sesion activa — kstuff/OnionHEN bloqueados");
+        vmch_notify("Vice Machine: sesion activa (%s) — kstuff/OnionHEN bloqueados", warm_reason);
+        run_log_close();
         return 0;
     }
 
@@ -408,10 +627,13 @@ int main(void) {
     snprintf(profile_path, sizeof(profile_path), "%s/profiles/%s", VMCH_DATA_DIR, profile_name);
     FILE *pf = fopen(profile_path, "r");
     if (!pf) {
+        run_log("error profile not found: %s errno=%d", profile_path, errno);
         vmch_notify("Vice Machine: perfil no encontrado\n%s", profile_path);
+        run_log_close();
         return 1;
     }
 
+    run_log("profile=%s", profile_name);
     vmch_notify("Vice Machine Beta: ejecutando %s", profile_name);
 
     char line[256];
@@ -419,6 +641,7 @@ int main(void) {
     int fail_count = 0;
     int no_auto_launch = 0;
     int kstuff_sent = 0;
+    int aborted = 0;
     while (fgets(line, sizeof(line), pf) != NULL) {
         trim_line(line);
         if (!line[0])
@@ -432,6 +655,7 @@ int main(void) {
         if (line[0] == '!') {
             int ms = atoi(line + 1);
             if (ms > 0 && ms <= 60000) {
+                run_log("delay %dms", ms);
                 usleep((useconds_t)ms * 1000u);
             }
             continue;
@@ -442,37 +666,68 @@ int main(void) {
 
         /* Prevent duplicate kstuff.elf inside a single profile without blocking
          * subsequent daemons (OnionHEN.elf, ps5debug-NG.elf, pldmgr.elf). */
-        if (kstuff_sent && str_ieq(line, "kstuff.elf"))
+        if (kstuff_sent && str_ieq(line, "kstuff.elf")) {
+            run_log("skip duplicate kstuff.elf");
             continue;
+        }
 
         char elf_path[320];
         snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, line);
-        if (send_elf_file(elf_path) == 0) {
+
+        int is_onion = str_ieq(line, "OnionHEN.elf");
+        int is_kstuff = str_ieq(line, "kstuff.elf");
+        int retries = is_onion ? 3 : 2;
+
+        run_log("send start %s (retries=%d)", line, retries);
+        uint64_t t0 = mono_ms();
+        size_t sent_bytes = 0;
+        int send_errno = 0;
+        int rc = send_elf_file(elf_path, retries, &sent_bytes, &send_errno);
+        uint64_t dt = mono_ms() - t0;
+        run_log("send done %s rc=%d bytes=%zu dt=%llums errno=%d",
+                line, rc, sent_bytes, (unsigned long long)dt, send_errno);
+
+        if (rc == 0) {
             ok_count++;
-            if (str_ieq(line, "kstuff.elf")) {
+            if (is_kstuff) {
                 kstuff_sent = 1;
             }
         } else {
             fail_count++;
+            if (is_kstuff) {
+                run_log("abort chain: kstuff.elf failed (rc=%d)", rc);
+                vmch_notify("Vice Machine: fallo kstuff.elf (rc=%d) — cadena detenida", rc);
+                aborted = 1;
+                break;
+            }
+            if (is_onion) {
+                vmch_notify("Vice Machine: fallo OnionHEN.elf (rc=%d, err=%d)", rc, send_errno);
+            }
         }
     }
     fclose(pf);
 
-    if (fail_count == 0) {
-        if (!no_auto_launch && launch_title[0]) {
-            vmch_notify("Vice Machine listo (%d payloads)\nAbriendo %s...", ok_count, launch_title);
+    run_log("summary ok=%d fail=%d aborted=%d no_auto_launch=%d",
+            ok_count, fail_count, aborted, no_auto_launch);
+
+    if (!aborted) {
+        if (fail_count == 0) {
+            if (!no_auto_launch && launch_title[0]) {
+                vmch_notify("Vice Machine listo (%d payloads)\nAbriendo %s...", ok_count, launch_title);
+            } else {
+                vmch_notify("Vice Machine listo (%d payloads)\nOrbis OS operativo", ok_count);
+            }
         } else {
-            vmch_notify("Vice Machine listo (%d payloads)\nOrbis OS operativo", ok_count);
+            vmch_notify("Vice Machine: %d OK, %d omitidos/error (ver last_run.log)", ok_count, fail_count);
         }
-    } else {
-        vmch_notify("Vice Machine: %d OK, %d omitidos/error", ok_count, fail_count);
+
+        if (!no_auto_launch && launch_title[0]) {
+            if (launch_delay_sec > 0)
+                sleep((unsigned int)launch_delay_sec);
+            launch_title_uri(launch_title);
+        }
     }
 
-    if (!no_auto_launch && launch_title[0]) {
-        if (launch_delay_sec > 0)
-            sleep((unsigned int)launch_delay_sec);
-        launch_title_uri(launch_title);
-    }
-
-    return fail_count == 0 ? 0 : 1;
+    run_log_close();
+    return (fail_count == 0 && !aborted) ? 0 : 1;
 }
