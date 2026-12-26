@@ -27,39 +27,51 @@ extern int sceAppInstUtilInitialize(void);
 extern int sceAppInstUtilTerminate(void);
 extern int sceAppInstUtilAppInstallAll(void *);
 
-/* Optional user-supplied Home Screen icon at /data/vice_machine/icon0.png.
- * Keeps the public repository 100% clean-room while letting users customize
- * the installed VMCH00001 tile natively through Orbis AppInstUtil. */
-static void apply_custom_icon_if_present(void) {
+static uint8_t *load_custom_icon_bytes(size_t *out_size) {
     static const uint8_t png_magic[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     const char *src_path = VMCH_DATA_DIR "/icon0.png";
-    const char *dst_path = "/user/app/" VMCH_TITLE_ID "/sce_sys/icon0.png";
-
     struct stat st;
+
     if (stat(src_path, &st) != 0 || st.st_size < 64 || st.st_size > 4 * 1024 * 1024)
-        return;
+        return NULL;
 
     FILE *in = fopen(src_path, "rb");
     if (!in)
-        return;
+        return NULL;
 
     uint8_t *buf = malloc((size_t)st.st_size);
     if (!buf) {
         fclose(in);
-        return;
+        return NULL;
     }
     if (fread(buf, 1, (size_t)st.st_size, in) != (size_t)st.st_size) {
         free(buf);
         fclose(in);
-        return;
+        return NULL;
     }
     fclose(in);
 
     if (memcmp(buf, png_magic, sizeof(png_magic)) != 0) {
         installer_log("[VMCH] Ignoring %s (invalid PNG header)\n", src_path);
         free(buf);
-        return;
+        return NULL;
     }
+
+    *out_size = (size_t)st.st_size;
+    return buf;
+}
+
+/* Optional user-supplied Home Screen icon at /data/vice_machine/icon0.png.
+ * Keeps the public repository 100% clean-room while letting users customize
+ * the installed VMCH00001 tile natively through Orbis AppInstUtil. */
+static void apply_custom_icon_if_present(void) {
+    const char *src_path = VMCH_DATA_DIR "/icon0.png";
+    const char *dst_path = "/user/app/" VMCH_TITLE_ID "/sce_sys/icon0.png";
+    size_t icon_size = 0;
+
+    uint8_t *buf = load_custom_icon_bytes(&icon_size);
+    if (!buf)
+        return;
 
     FILE *out = fopen(dst_path, "wb");
     if (!out) {
@@ -67,7 +79,7 @@ static void apply_custom_icon_if_present(void) {
         free(buf);
         return;
     }
-    int wrote_ok = (fwrite(buf, 1, (size_t)st.st_size, out) == (size_t)st.st_size);
+    int wrote_ok = (fwrite(buf, 1, icon_size, out) == icon_size);
     fclose(out);
     free(buf);
     if (!wrote_ok) {
@@ -231,6 +243,18 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             }
         }
     } else {
+        size_t custom_icon_size = 0;
+        uint8_t *custom_icon = (strcmp(url, ROUTE_BRAND_ICON) == 0)
+                                   ? load_custom_icon_bytes(&custom_icon_size)
+                                   : NULL;
+        if (custom_icon) {
+            installer_log("[HTTP] Serving custom /data/vice_machine/icon0.png (%zu bytes)\n",
+                          custom_icon_size);
+            resp = MHD_create_response_from_buffer(custom_icon_size, custom_icon,
+                                                   MHD_RESPMEM_MUST_FREE);
+            MHD_add_response_header(resp, "Content-Type", "image/png");
+            MHD_add_response_header(resp, "Cache-Control", "no-cache, must-revalidate");
+        } else {
         const FileEntry *entry = registry_lookup(url);
         if (entry) {
             if (strcmp(url, ROUTE_INDEX) != 0 && strcmp(url, "/logs") != 0) {
@@ -302,6 +326,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
                                                    MHD_RESPMEM_PERSISTENT);
             MHD_add_response_header(resp, "Content-Type", "text/plain");
             http_status = MHD_HTTP_NOT_FOUND;
+        }
         }
     }
 

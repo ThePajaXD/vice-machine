@@ -92,10 +92,11 @@ page: deps $(RUNNER_ELF)
 	    --payload-name $(RUNNER_VIRTUAL) \
 	    --payload-bin $(RUNNER_ELF)
 
-registry: version page $(INSTALLER_LOGO)
+registry: version page icons $(INSTALLER_LOGO)
 	rm -rf $(STAGE)
 	@mkdir -p $(STAGE)/app/$(BUILD_VERSION)
 	cp -R frontend/installer/. $(STAGE)/
+	cp assets/icon0.png $(STAGE)/brand-icon.png
 	cp frontend/pointer/index.html $(STAGE)/app/index.html
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
 	@echo "$(BUILD_VERSION)" > $(STAGE)/VERSION

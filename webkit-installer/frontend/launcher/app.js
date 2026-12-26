@@ -91,26 +91,37 @@
 
   var loader = el('main', 'loader', document.body);
 
-  // Header
+  // Header (uses AppCache-cached /brand-icon.png — mirrors /data/vice_machine/icon0.png on PS5,
+  // with clean monochrome SVG fallback if unavailable)
   var brandBar = el('header', 'brandBar', loader);
   var brandLeft = el('div', null, brandBar, null, 'brand-left');
-  var svgNS = 'http://www.w3.org/2000/svg';
-  var svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('id', 'brandLogo');
-  svg.setAttribute('viewBox', '0 0 1200 1200');
-  svg.setAttribute('aria-hidden', 'true');
-  [
-    ['rect', { width: 1200, height: 1200, fill: '#000000' }],
-    ['rect', { x: 96, y: 96, width: 1008, height: 1008, rx: 140, fill: 'none', stroke: '#ffffff', 'stroke-width': 28 }],
-    ['polygon', { points: '240,320 355,320 480,695 605,320 720,320 535,830 425,830', fill: '#ffffff' }],
-    ['rect', { x: 775, y: 320, width: 120, height: 510, fill: '#ffffff' }],
-    ['rect', { x: 240, y: 900, width: 655, height: 28, rx: 14, fill: '#ffffff' }]
-  ].forEach(function (spec) {
-    var shape = document.createElementNS(svgNS, spec[0]);
-    for (var k in spec[1]) shape.setAttribute(k, String(spec[1][k]));
-    svg.appendChild(shape);
-  });
-  brandLeft.appendChild(svg);
+  function createFallbackSvg() {
+    var svgNS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('id', 'brandLogo');
+    svg.setAttribute('viewBox', '0 0 1200 1200');
+    svg.setAttribute('aria-hidden', 'true');
+    [
+      ['rect', { width: 1200, height: 1200, fill: '#000000' }],
+      ['rect', { x: 96, y: 96, width: 1008, height: 1008, rx: 140, fill: 'none', stroke: '#ffffff', 'stroke-width': 28 }],
+      ['polygon', { points: '240,320 355,320 480,695 605,320 720,320 535,830 425,830', fill: '#ffffff' }],
+      ['rect', { x: 775, y: 320, width: 120, height: 510, fill: '#ffffff' }],
+      ['rect', { x: 240, y: 900, width: 655, height: 28, rx: 14, fill: '#ffffff' }]
+    ].forEach(function (spec) {
+      var shape = document.createElementNS(svgNS, spec[0]);
+      for (var k in spec[1]) shape.setAttribute(k, String(spec[1][k]));
+      svg.appendChild(shape);
+    });
+    return svg;
+  }
+  var logoImg = document.createElement('img');
+  logoImg.id = 'brandLogo';
+  logoImg.src = '/brand-icon.png';
+  logoImg.alt = 'Vice Machine';
+  logoImg.onerror = function () {
+    if (logoImg.parentNode) logoImg.parentNode.replaceChild(createFallbackSvg(), logoImg);
+  };
+  brandLeft.appendChild(logoImg);
 
   var brandText = el('div', null, brandLeft);
   var titleRow = el('div', 'brandTitle', brandText, 'Vice Machine');
@@ -327,15 +338,21 @@
   }
 
   function enterWarmBootGuard(opts) {
+    var incoming = opts || {};
+    var prevCallbacks = mode === 'guard' ? guardCallbacks : {};
     mode = 'guard';
     stopCountdown();
     startGamepad();
     profileSection.style.display = 'none';
     guardPanel.className = 'visible';
-    guardCallbacks = opts || {};
-    if (opts && opts.message) guardText.textContent = opts.message;
-    if (opts && opts.telemetry) guardTelemetry.textContent = opts.telemetry;
-    btnLeonida.disabled = opts && opts.canLeonida === false;
+    guardCallbacks = {
+      onLeonida: incoming.onLeonida || prevCallbacks.onLeonida,
+      onLaunchGame: incoming.onLaunchGame || prevCallbacks.onLaunchGame,
+      onReturnMenu: incoming.onReturnMenu || prevCallbacks.onReturnMenu
+    };
+    if (incoming.message) guardText.textContent = incoming.message;
+    if (incoming.telemetry) guardTelemetry.textContent = incoming.telemetry;
+    btnLeonida.disabled = incoming.canLeonida === false;
     guardIdx = btnLeonida.disabled ? 1 : 0;
     renderGuardFocus();
     update(100, 'Arranque en caliente detectado — kstuff y OnionHEN bloqueados por seguridad.', 'warn');
@@ -363,17 +380,31 @@
       btnLeonida.disabled = true;
       update(85, 'Inyectando solo LeonidaLoader_v0.7.1.elf desde ' + DATA_DIR + '/payloads/…', 'running');
       if (typeof guardCallbacks.onLeonida === 'function') {
-        guardCallbacks.onLeonida(DATA_DIR + '/payloads/LeonidaLoader_v0.7.1.elf');
+        Promise.resolve(guardCallbacks.onLeonida(DATA_DIR + '/payloads/LeonidaLoader_v0.7.1.elf')).then(function () {
+          update(100, 'Leonida v0.7.1 lanzado.', 'done');
+        }, function (err) {
+          btnLeonida.disabled = false;
+          update(85, 'Error lanzando Leonida: ' + (err && err.message ? err.message : err), 'error');
+        });
       } else if (dispatchSlotAction('ACTION:LEONIDA')) {
         update(92, 'Enviando ACTION:LEONIDA a vice_runner.elf (:9021)…', 'running');
       } else {
+        btnLeonida.disabled = false;
         update(100, 'Reabre Vice Machine o usa Payload Manager para lanzar Leonida.', 'warn');
       }
     } else if (idx === 1) {
-      update(95, 'Abriendo GTA VI (' + GAME_TITLE_ID + ')…', 'done');
+      if (btnLaunchGame.disabled) return;
+      btnLaunchGame.disabled = true;
+      update(95, 'Abriendo GTA VI (' + GAME_TITLE_ID + ')…', 'running');
       if (typeof guardCallbacks.onLaunchGame === 'function') {
-        guardCallbacks.onLaunchGame(GAME_TITLE_ID);
+        Promise.resolve(guardCallbacks.onLaunchGame(GAME_TITLE_ID)).then(function () {
+          update(100, 'GTA VI (' + GAME_TITLE_ID + ') lanzado.', 'done');
+        }, function (err) {
+          btnLaunchGame.disabled = false;
+          update(95, 'Error abriendo GTA VI: ' + (err && err.message ? err.message : err), 'error');
+        });
       } else if (!dispatchSlotAction('ACTION:LAUNCH_GAME')) {
+        btnLaunchGame.disabled = false;
         try { window.location.href = 'psgm:play?titleid=' + encodeURIComponent(GAME_TITLE_ID); } catch (e) { }
       }
     } else if (idx === 2) {
@@ -556,8 +587,13 @@
     window.fetch = function (input, init) {
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       if (/vice-runner-[^/]*\.elf(?:\?|$)/.test(url)) {
-        return window.ViceMachineUI.waitForProfileSelection().then(function (chosen) {
-          return nativeFetch(input, init).then(function (resp) {
+        var slotMatch = /[?&]slot=([^&]+)/.exec(url);
+        var cleanUrl = url.replace(/\?.*$/, '');
+        var slotPromise = slotMatch
+          ? Promise.resolve({ id: decodeURIComponent(slotMatch[1]) })
+          : window.ViceMachineUI.waitForProfileSelection();
+        return slotPromise.then(function (chosen) {
+          return nativeFetch(cleanUrl, init).then(function (resp) {
             if (!resp.ok) return resp;
             return resp.arrayBuffer().then(function (buf) {
               var patched = patchRunnerSlot(buf, chosen && chosen.id ? chosen.id : 'DEFAULT');
