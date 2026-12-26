@@ -87,7 +87,7 @@ Python CLI (`tools/vice-sync` or `vice_sync.py`) for maintaining `/data/vice_mac
 - **Automatic Backup & Rollback:** Snapshots existing `/data/vice_machine/` payloads and profiles locally before any write, with one-command `--rollback`.
 - **Safe Config Handling:** Preserves existing user configs (`/data/viceFx/`, `/data/vicetuner/`, `/data/OnionHEN/`, `/data/vice_machine/profiles/`) by default.
 - **Opt-in Presets (`--apply-preset`):**
-  - `base-fsr4` — PS5 Base `1440p` VRR FSR4 Lite (`gens0` / NO Frame Gen, `codemem-on`, `qualitylock`)
+  - `base-fsr4` — PS5 Base `1440p` `120 Hz` VRR FSR4 Lite (`gens0` / NO Frame Gen, `menukey-hold` `L1+R1+Touchpad`, `qualitylock`)
   - `base-40fps` — PS5 Base native 40 FPS ViceTuner tuned preset
   - `pro-quality` — PS5 Pro quality-focused preset
 - **Diagnostics (`--logs`):** Fetches `/data/vice_machine/last_run.log` over FTP for post-boot timing and error inspection.

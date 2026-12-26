@@ -12,6 +12,7 @@
       "framegen": "OFF (gens0)",
       "flags": [
         "gens0",
+        "menukey-hold",
         "patch-120hz",
         "patch-fps-full",
         "upscaler-fsr4",
@@ -25,6 +26,7 @@
   },
   "dirs": [
     "/data/viceFx/ps5-fg-gens0",
+    "/data/viceFx/ps5-fg-menukey-hold",
     "/data/viceFx/ps5-fg-patch-120hz",
     "/data/viceFx/ps5-fg-patch-fps-full",
     "/data/viceFx/ps5-fg-upscaler-fsr4",
@@ -37,6 +39,9 @@
   "remove_dirs": [
     "/data/viceFx/ps5-fg-gens1",
     "/data/viceFx/ps5-fg-gens2",
-    "/data/viceFx/ps5-fg-upscaler-taa"
+    "/data/viceFx/ps5-fg-upscaler-taa",
+    "/data/viceFx/ps5-fg-menukey-l3r3",
+    "/data/viceFx/ps5-fg-menukey-l3r3-hold",
+    "/data/viceFx/ps5-fg-codemem-on"
   ]
 }
