@@ -3,7 +3,6 @@
 # then waits for ViceFX to enter the world (@wait-vicefx) before injecting ps5debug-NG + Leonida.
 # @rmdir /data/viceFx/ps5-fg-gens1
 # @rmdir /data/viceFx/ps5-fg-gens2
-# @rmdir /data/viceFx/ps5-fg-upscaler-taa
 # @rmdir /data/viceFx/ps5-fg-menukey-l3r3
 # @rmdir /data/viceFx/ps5-fg-menukey-l3r3-hold
 # @rmdir /data/viceFx/ps5-fg-codemem-on
@@ -11,6 +10,7 @@
 # @mkdir /data/viceFx/ps5-fg-menukey-hold
 # @mkdir /data/viceFx/ps5-fg-patch-120hz
 # @mkdir /data/viceFx/ps5-fg-patch-fps-full
+# @mkdir /data/viceFx/ps5-fg-upscaler-taa
 # @mkdir /data/viceFx/ps5-fg-upscaler-fsr4
 # @mkdir /data/viceFx/ps5-fg-f5-nodyn
 # @mkdir /data/viceFx/ps5-fg-profile-1080

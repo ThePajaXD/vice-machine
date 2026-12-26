@@ -33,6 +33,7 @@
     "/data/viceFx/ps5-fg-patch-120hz",
     "/data/viceFx/ps5-fg-patch-fps-full",
     "/data/viceFx/ps5-fg-f5-nodyn",
+    "/data/viceFx/ps5-fg-upscaler-taa",
     "/data/viceFx/ps5-fg-upscaler-fsr4",
     "/data/viceFx/ps5-fg-profile-1080",
     "/data/viceFx/ps5-fg-upscale-keep",
@@ -44,7 +45,6 @@
   "remove_dirs": [
     "/data/viceFx/ps5-fg-gens1",
     "/data/viceFx/ps5-fg-gens2",
-    "/data/viceFx/ps5-fg-upscaler-taa",
     "/data/viceFx/ps5-fg-menukey-l3r3",
     "/data/viceFx/ps5-fg-menukey-l3r3-hold",
     "/data/viceFx/ps5-fg-codemem-on"

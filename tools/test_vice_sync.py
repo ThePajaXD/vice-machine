@@ -161,9 +161,10 @@ def test_preset_dirs_and_smart_backup():
         )
         assert "/data/viceFx/ps5-fg-gens0" in client.dirs
         assert "/data/viceFx/ps5-fg-patch-120hz" in client.dirs
+        assert "/data/viceFx/ps5-fg-upscaler-taa" in client.dirs
         assert "/data/viceFx/ps5-fg-upscaler-fsr4" in client.dirs
         assert "/data/viceFx/ps5-fg-gens1" not in client.dirs
-        assert "/data/viceFx/ps5-fg-upscaler-taa" in summary["preset_removed_dirs"]
+        assert "/data/viceFx/ps5-fg-menukey-l3r3" in summary["preset_removed_dirs"]
         assert "/data/viceFx/ps5-fg-gens0" in summary["preset_dirs"]
         assert "/data/viceFx/ps5-fg-gens1" in summary["preset_removed_dirs"]
         # Smart backup skips heavy payloads/ when payloads_dir is not being synced
