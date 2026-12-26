@@ -396,9 +396,18 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Optional custom PNG icon uploaded to /data/vice_machine/icon0.png")
     p.add_argument("--rollback", metavar="SNAPSHOT",
                    help="Restore backup snapshot ('latest' or timestamp directory name)")
+    p.add_argument("--logs", action="store_true",
+                   help="Read and print /data/vice_machine/last_run.log from PS5 via FTP")
     p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
     p.add_argument("--dry-run", action="store_true", help="Validate and print plan without writing to PS5")
     return p
+
+
+def fetch_last_run_log(client) -> str:
+    data = client.read_file(f"{REMOTE_BASE}/last_run.log")
+    if data is None:
+        raise FileNotFoundError(f"Remote log not found: {REMOTE_BASE}/last_run.log")
+    return data.decode("utf-8", errors="replace")
 
 
 def main(argv=None) -> int:
@@ -425,6 +434,15 @@ def main(argv=None) -> int:
     client = FtpClient(args.host, args.port)
     client.connect()
     try:
+        if args.logs:
+            try:
+                text = fetch_last_run_log(client)
+            except FileNotFoundError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+            print(text, end="" if text.endswith("\n") else "\n")
+            return 0
+
         if args.rollback:
             restored = rollback_snapshot(client, args.backup_dir, args.rollback, dry_run=args.dry_run)
             prefix = "[dry-run] Would restore" if args.dry_run else "Restored"

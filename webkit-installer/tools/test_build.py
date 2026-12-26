@@ -70,6 +70,8 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/index.html"), "PPSA38500")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "enterWarmBootGuard")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "stopGamepad")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LEONIDA")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LAUNCH_GAME")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "LeonidaLoader_v0.7.1.elf")

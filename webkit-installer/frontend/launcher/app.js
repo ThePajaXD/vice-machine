@@ -200,6 +200,8 @@
   var lastState = '';
   var finished = false;
   var selectionResolve = null;
+  var pendingSlotOverride = null;
+  var runnerDispatched = false;
   var guardCallbacks = {};
   var gamepadRafId = 0;
 
@@ -339,6 +341,21 @@
     update(100, 'Arranque en caliente detectado — kstuff y OnionHEN bloqueados por seguridad.', 'warn');
   }
 
+  function dispatchSlotAction(slotId) {
+    if (typeof selectionResolve === 'function') {
+      var cb = selectionResolve;
+      selectionResolve = null;
+      runnerDispatched = true;
+      cb({ id: slotId, name: slotId });
+      return true;
+    }
+    if (!runnerDispatched) {
+      pendingSlotOverride = slotId;
+      return true;
+    }
+    return false;
+  }
+
   function runGuardAction(idx) {
     if (mode !== 'guard') return;
     if (idx === 0) {
@@ -347,14 +364,16 @@
       update(85, 'Inyectando solo LeonidaLoader_v0.7.1.elf desde ' + DATA_DIR + '/payloads/…', 'running');
       if (typeof guardCallbacks.onLeonida === 'function') {
         guardCallbacks.onLeonida(DATA_DIR + '/payloads/LeonidaLoader_v0.7.1.elf');
+      } else if (dispatchSlotAction('ACTION:LEONIDA')) {
+        update(92, 'Enviando ACTION:LEONIDA a vice_runner.elf (:9021)…', 'running');
       } else {
-        update(100, 'Solicitud de Leonida lista (requiere elfldr activo en :9021).', 'done');
+        update(100, 'Reabre Vice Machine o usa Payload Manager para lanzar Leonida.', 'warn');
       }
     } else if (idx === 1) {
       update(95, 'Abriendo GTA VI (' + GAME_TITLE_ID + ')…', 'done');
       if (typeof guardCallbacks.onLaunchGame === 'function') {
         guardCallbacks.onLaunchGame(GAME_TITLE_ID);
-      } else {
+      } else if (!dispatchSlotAction('ACTION:LAUNCH_GAME')) {
         try { window.location.href = 'psgm:play?titleid=' + encodeURIComponent(GAME_TITLE_ID); } catch (e) { }
       }
     } else if (idx === 2) {
@@ -464,7 +483,16 @@
     profiles: PROFILES,
     getSelectedProfile: function () { return PROFILES[selectedIdx]; },
     waitForProfileSelection: function () {
-      if (mode === 'launching') return Promise.resolve(PROFILES[selectedIdx]);
+      if (pendingSlotOverride) {
+        var overrideId = pendingSlotOverride;
+        pendingSlotOverride = null;
+        runnerDispatched = true;
+        return Promise.resolve({ id: overrideId, name: overrideId });
+      }
+      if (mode === 'launching') {
+        runnerDispatched = true;
+        return Promise.resolve(PROFILES[selectedIdx]);
+      }
       return new Promise(function (resolve) { selectionResolve = resolve; });
     },
     enterWarmBootGuard: enterWarmBootGuard,

@@ -125,10 +125,26 @@ def test_preset_and_rollback():
         assert client.files["/data/vicetuner/config.txt"] == old_vt
 
 
+def test_fetch_last_run_log():
+    client = MockFtpClient({
+        "/data/vice_machine/last_run.log": b"[+0ms] start version=0.2.0-beta.4\n[+120ms] send done OnionHEN.elf rc=0\n",
+    })
+    log_text = vice_sync.fetch_last_run_log(client)
+    assert "OnionHEN.elf rc=0" in log_text
+
+    empty_client = MockFtpClient({})
+    try:
+        vice_sync.fetch_last_run_log(empty_client)
+        raise AssertionError("Expected FileNotFoundError when last_run.log is missing")
+    except FileNotFoundError:
+        pass
+
+
 def main():
     test_isolation_guard()
     test_sync_preserves_existing_and_verifies_sha256()
     test_preset_and_rollback()
+    test_fetch_last_run_log()
     for preset in ("base-fsr4", "base-40fps", "pro-quality"):
         data = vice_sync.load_preset(preset)
         assert data["name"] == preset
