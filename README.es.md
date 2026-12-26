@@ -44,11 +44,14 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 # Leer log del último arranque (/data/vice_machine/last_run.log)
 ./tools/vice-sync --host <IP_PS5> --logs
+
+# Ver telemetría en vivo de ViceFX (FPS/GPU/fg=0), último arranque y versión pldmgr
+./tools/vice-sync --host <IP_PS5> --status
 ```
 
 ## Estado
 
-**Beta (`v0.2.0-beta.6`)** — UI monocromática minimalista (D-Pad + stick izquierdo), 4 perfiles 120 Hz sin FG con directivas `# @mkdir`/`# @rmdir`/`# @launch`, streaming de ELFs en chunks de 64 KiB (`~19.7 s` en frío en FW 13.60), guardia en caliente cableada, `/data/vice_machine/last_run.log` + `vice-sync --logs`, soporte `icon0.png` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.8`)** — UI monocromática minimalista (D-Pad + stick izquierdo), 4 perfiles 120 Hz sin FG con directivas `# @mkdir`/`# @rmdir`/`# @launch`, streaming de ELFs en chunks de 64 KiB (`~22.7 s` cadena completa de 8 payloads en FW 13.60), auto-cierre del navegador en `@no-auto-launch`, guardia en caliente cableada, `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status`, soporte `icon0.png` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 

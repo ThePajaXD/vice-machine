@@ -15,7 +15,6 @@
         "gens0",
         "patch-120hz",
         "patch-fps-full",
-        "codemem-on",
         "f5-nodyn",
         "upscaler-fsr4",
         "profile-1080",
@@ -31,7 +30,6 @@
     "/data/viceFx/ps5-fg-gens0",
     "/data/viceFx/ps5-fg-patch-120hz",
     "/data/viceFx/ps5-fg-patch-fps-full",
-    "/data/viceFx/ps5-fg-codemem-on",
     "/data/viceFx/ps5-fg-f5-nodyn",
     "/data/viceFx/ps5-fg-upscaler-fsr4",
     "/data/viceFx/ps5-fg-profile-1080",
@@ -43,6 +41,7 @@
   ],
   "remove_dirs": [
     "/data/viceFx/ps5-fg-gens1",
-    "/data/viceFx/ps5-fg-gens2"
+    "/data/viceFx/ps5-fg-gens2",
+    "/data/viceFx/ps5-fg-upscaler-taa"
   ]
 }

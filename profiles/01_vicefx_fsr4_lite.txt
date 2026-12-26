@@ -3,11 +3,11 @@
 # FW 13.60 safe delays preserved: !5000 before kstuff, !7000 before OnionHEN, !3000 after OnionHEN.
 # @rmdir /data/viceFx/ps5-fg-gens1
 # @rmdir /data/viceFx/ps5-fg-gens2
+# @rmdir /data/viceFx/ps5-fg-upscaler-taa
 # @mkdir /data/viceFx/ps5-fg-gens0
 # @mkdir /data/viceFx/ps5-fg-patch-120hz
 # @mkdir /data/viceFx/ps5-fg-patch-fps-full
 # @mkdir /data/viceFx/ps5-fg-upscaler-fsr4
-# @mkdir /data/viceFx/ps5-fg-codemem-on
 # @mkdir /data/viceFx/ps5-fg-f5-nodyn
 # @mkdir /data/viceFx/ps5-fg-profile-1080
 # @mkdir /data/viceFx/ps5-fg-upscale-keep

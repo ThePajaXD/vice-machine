@@ -162,13 +162,27 @@ def test_preset_dirs_and_smart_backup():
         assert "/data/viceFx/ps5-fg-gens0" in client.dirs
         assert "/data/viceFx/ps5-fg-patch-120hz" in client.dirs
         assert "/data/viceFx/ps5-fg-upscaler-fsr4" in client.dirs
-        assert "/data/viceFx/ps5-fg-codemem-on" in client.dirs
         assert "/data/viceFx/ps5-fg-gens1" not in client.dirs
+        assert "/data/viceFx/ps5-fg-upscaler-taa" in summary["preset_removed_dirs"]
         assert "/data/viceFx/ps5-fg-gens0" in summary["preset_dirs"]
         assert "/data/viceFx/ps5-fg-gens1" in summary["preset_removed_dirs"]
         # Smart backup skips heavy payloads/ when payloads_dir is not being synced
         snap_manifest = json.loads((Path(summary["backup_dir"]) / "backup_manifest.json").read_text())
         assert "/data/vice_machine/payloads/ps5-vicefx.elf" not in snap_manifest["files"]
+
+
+def test_fetch_ps5_status():
+    client = MockFtpClient({
+        "/data/pldmgr/payloads/local/vice-machine-webkit/meta.json": b'{"filename": "ViceMachine_WebKit_v0.2.0-beta.8.elf"}',
+        "/data/vice_machine/last_run.log": b"[+5ms] start version=0.2.0-beta.8\n[+22000ms] summary ok=7 fail=0\n[+24000ms] launch title=PPSA38500\n",
+        "/data/viceFx/ps5-fg-status.txt": b"v=1 fg=0 gens=0 base=4450 out=4450 ups=fsr4 rin=1920x1080 rout=2560x1440 gpu=2240 gb=100 dyn=off\n",
+    })
+    st = vice_sync.fetch_ps5_status(client)
+    assert st["pldmgr_installer"] == "ViceMachine_WebKit_v0.2.0-beta.8.elf"
+    assert st["vicefx_live"]["fps_base"] == 44.5
+    assert st["vicefx_live"]["gpu_ms"] == 22.4
+    assert st["vicefx_live"]["fg"] == "0"
+    assert "summary ok=7" in st["last_run"]["summary"]
 
 
 def main():
@@ -177,6 +191,7 @@ def main():
     test_preset_and_rollback()
     test_fetch_last_run_log()
     test_preset_dirs_and_smart_backup()
+    test_fetch_ps5_status()
     for preset in ("base-fsr4", "base-40fps", "pro-quality"):
         data = vice_sync.load_preset(preset)
         assert data["name"] == preset

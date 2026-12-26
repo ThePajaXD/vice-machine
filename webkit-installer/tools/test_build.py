@@ -31,7 +31,9 @@ def main():
         assert param["localizedParameters"][lang]["titleName"] == "Vice Machine"
 
     # 2. C header & HTTP server isolation checks
+    version_txt = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
     hdr = os.path.join(ROOT, "include", "vicemachine.h")
+    assert_contains(hdr, f'#define VMCH_VERSION "{version_txt}"')
     assert_contains(hdr, "#define VMCH_PORT 18184")
     assert_contains(hdr, '#define VMCH_TITLE_ID "VMCH00001"')
     assert_contains(hdr, '#define VMCH_DATA_DIR "/data/vice_machine"')

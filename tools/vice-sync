@@ -431,6 +431,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Restore backup snapshot ('latest' or timestamp directory name)")
     p.add_argument("--logs", action="store_true",
                    help="Read and print /data/vice_machine/last_run.log from PS5 via FTP")
+    p.add_argument("--status", action="store_true",
+                   help="Show live ViceFX telemetry, last_run.log summary & installed pldmgr version")
     p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
     p.add_argument("--dry-run", action="store_true", help="Validate and print plan without writing to PS5")
     return p
@@ -441,6 +443,57 @@ def fetch_last_run_log(client) -> str:
     if data is None:
         raise FileNotFoundError(f"Remote log not found: {REMOTE_BASE}/last_run.log")
     return data.decode("utf-8", errors="replace")
+
+
+def fetch_ps5_status(client) -> dict:
+    status = {
+        "pldmgr_installer": None,
+        "last_run": None,
+        "vicefx_live": None,
+    }
+    meta_raw = client.read_file("/data/pldmgr/payloads/local/vice-machine-webkit/meta.json")
+    if meta_raw:
+        try:
+            meta = json.loads(meta_raw.decode("utf-8", errors="replace"))
+            status["pldmgr_installer"] = meta.get("filename")
+        except Exception:
+            pass
+
+    log_raw = client.read_file(f"{REMOTE_BASE}/last_run.log")
+    if log_raw:
+        lines = [ln.strip() for ln in log_raw.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+        summary = {}
+        for ln in lines:
+            if "] start " in ln:
+                summary["start"] = ln
+            elif "] summary " in ln:
+                summary["summary"] = ln
+            elif "] launch " in ln or "] close " in ln:
+                summary["final"] = ln
+        if summary:
+            status["last_run"] = summary
+
+    vfx_raw = client.read_file("/data/viceFx/ps5-fg-status.txt")
+    if vfx_raw:
+        text = vfx_raw.decode("utf-8", errors="replace").strip()
+        kv = {}
+        for tok in text.split():
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                kv[k] = v
+        parsed = {"raw": text}
+        if kv.get("base", "").isdigit():
+            parsed["fps_base"] = round(int(kv["base"]) / 100.0, 2)
+        if kv.get("out", "").isdigit():
+            parsed["fps_out"] = round(int(kv["out"]) / 100.0, 2)
+        if kv.get("gpu", "").isdigit():
+            parsed["gpu_ms"] = round(int(kv["gpu"]) / 100.0, 2)
+        for key in ("fg", "gens", "ups", "rin", "rout", "dyn", "hdr", "gb"):
+            if key in kv:
+                parsed[key] = kv[key]
+        status["vicefx_live"] = parsed
+
+    return status
 
 
 def main(argv=None) -> int:
@@ -474,6 +527,10 @@ def main(argv=None) -> int:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1
             print(text, end="" if text.endswith("\n") else "\n")
+            return 0
+
+        if args.status:
+            print(json.dumps(fetch_ps5_status(client), indent=2))
             return 0
 
         if args.rollback:
