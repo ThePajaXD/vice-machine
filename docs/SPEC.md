@@ -16,7 +16,7 @@
 | AppCache / HTTP Port | `18184` | Avoids `:18181` (WKAL), `:18182` (LITE), `:18183` (PMCH) |
 | PS5 Data Directory | `/data/vice_machine/` | Never modifies `/data/ps5_autoloader/` |
 | Target Firmware | PS5 `3.00–13.60` | Lightweight offline WebKit architecture |
-| Visual Style | Vice City neon / dark minimal | Matches `PS Machine Beta` visual polish and clarity |
+| Visual Style | Monochrome black/white minimal | Instant zero-blur render & max PS5 WebKit RAM headroom |
 
 ---
 
@@ -25,6 +25,8 @@
 ```text
 /data/vice_machine/
 ├── config.json                 # Default profile, countdown_sec (default 3), auto_launch_title ("PPSA38500")
+├── icon0.png                   # Optional user-supplied Home Screen tile icon (auto-applied on install)
+├── last_run.log                # Flushed/fsynced per-ELF execution log from vice_runner.elf (readable via vice-sync --logs)
 ├── payloads/                   # External payloads (updated via FTP / vice-sync, no app reinstall needed)
 │   ├── ftpsrv.elf
 │   ├── kstuff.elf
@@ -85,9 +87,10 @@ Python CLI (`tools/vice-sync` or `vice_sync.py`) for maintaining `/data/vice_mac
 - **Automatic Backup & Rollback:** Snapshots existing `/data/vice_machine/` payloads and profiles locally before any write, with one-command `--rollback`.
 - **Safe Config Handling:** Preserves existing user configs (`/data/viceFx/`, `/data/vicetuner/`, `/data/OnionHEN/`, `/data/vice_machine/profiles/`) by default.
 - **Opt-in Presets (`--apply-preset`):**
-  - `base-fsr4` — PS5 Base `1440p` VRR FSR4 Lite + FG X2 + qualitylock
+  - `base-fsr4` — PS5 Base `1440p` VRR FSR4 Lite (`gens0` / NO Frame Gen, `codemem-on`, `qualitylock`)
   - `base-40fps` — PS5 Base native 40 FPS ViceTuner tuned preset
   - `pro-quality` — PS5 Pro quality-focused preset
+- **Diagnostics (`--logs`):** Fetches `/data/vice_machine/last_run.log` over FTP for post-boot timing and error inspection.
 
 ---
 

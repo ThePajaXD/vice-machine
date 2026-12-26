@@ -21,7 +21,7 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 ## Estructura del repositorio
 
-- `webkit-installer/` — Instalador nativo PS5 (`VMCH00001`, `:18184`), UI Vice City neon offline y herramientas de build.
+- `webkit-installer/` — Instalador nativo PS5 (`VMCH00001`, `:18184`), UI monocromática minimalista offline, `vice_runner.elf` con streaming en chunks de 64 KiB y herramientas de build.
 - `profiles/` — `config.json` por defecto y cadenas de perfiles editables sin FG (`01_vicefx_fsr4_lite.txt`, `02_vicetuner_40fps.txt`, `03_vicefx_leonida.txt`, `04_orbis_clean.txt`).
 - `tools/vice-sync` — CLI Python (solo librería estándar) para sync FTP, manifiesto SHA-256, backups, rollback y presets opt-in (`tools/presets/`).
 - `.github/workflows/` — Validación automática y builds CI (`ViceMachine_WebKit.elf`, `vice-machine-webkit-host.py`, `SHA256SUMS.txt`).
@@ -41,11 +41,14 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 # Restaurar el último snapshot guardado
 ./tools/vice-sync --host <IP_PS5> --rollback latest
+
+# Leer log del último arranque (/data/vice_machine/last_run.log)
+./tools/vice-sync --host <IP_PS5> --logs
 ```
 
 ## Estado
 
-**Beta (`v0.2.0-beta.1`)** — UI monocromática minimalista, 4 perfiles sin FG con paridad completa de Orbis OS, soporte de icono personalizado `/data/vice_machine/icon0.png` (`--icon`) y guardia `sysctl` en RAM. Ver [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.5`)** — UI monocromática minimalista, 4 perfiles sin FG con paridad completa de Orbis OS, streaming de ELFs en chunks de 64 KiB (`~22.7 s` cadena completa de 8 payloads en FW 13.60), guardia en caliente cableada (`ACTION:LEONIDA` / `ACTION:LAUNCH_GAME`), `/data/vice_machine/last_run.log` + `vice-sync --logs`, soporte `icon0.png` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 

@@ -21,7 +21,7 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 
 ## Repository Layout
 
-- `webkit-installer/` — Native PS5 installer (`VMCH00001`, `:18184`), offline Vice City neon UI, and build tooling.
+- `webkit-installer/` — Native PS5 installer (`VMCH00001`, `:18184`), monochrome minimal offline UI, 64 KiB streaming `vice_runner.elf`, and build tooling.
 - `profiles/` — Default `config.json` and editable no-FG profile chains (`01_vicefx_fsr4_lite.txt`, `02_vicetuner_40fps.txt`, `03_vicefx_leonida.txt`, `04_orbis_clean.txt`).
 - `tools/vice-sync` — Stdlib Python CLI for FTP sync, SHA-256 manifest verification, backups, rollback, and opt-in presets (`tools/presets/`).
 - `.github/workflows/` — Automated validation and CI builds (`ViceMachine_WebKit.elf`, `vice-machine-webkit-host.py`, `SHA256SUMS.txt`).
@@ -41,11 +41,14 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 
 # Restore latest backup snapshot
 ./tools/vice-sync --host <PS5_IP> --rollback latest
+
+# Read last cold-boot execution log (/data/vice_machine/last_run.log)
+./tools/vice-sync --host <PS5_IP> --logs
 ```
 
 ## Status
 
-**Beta (`v0.2.0-beta.1`)** — Monochrome minimal UI, 4 no-FG profiles with full Orbis OS parity, custom `/data/vice_machine/icon0.png` support (`--icon`), and RAM-only `sysctl` anti-double-kstuff guard. See [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.5`)** — Monochrome minimal UI, 4 no-FG profiles with full Orbis OS parity, 64 KiB chunked ELF streaming (`~22.7 s` full 8-payload cold boot on FW 13.60), wired warm-boot guard actions (`ACTION:LEONIDA` / `ACTION:LAUNCH_GAME`), `/data/vice_machine/last_run.log` + `vice-sync --logs`, custom `icon0.png`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Legal & Clean-Room Policy
 
