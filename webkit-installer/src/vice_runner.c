@@ -45,7 +45,7 @@
 #define VMCH_PROBE_TIMEOUT_MS 300
 #define VMCH_SND_TIMEOUT_SEC 10
 #define VMCH_RCV_TIMEOUT_SEC 1
-#define VMCH_DRAIN_TIMEOUT_MS 250
+#define VMCH_DRAIN_TIMEOUT_MS 150
 #define VMCH_RETRY_BACKOFF_US 1500000
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
 
@@ -98,7 +98,7 @@ static void run_log_open(void) {
     g_log_fp = fopen(VMCH_LOG_PATH, "wb");
 }
 
-static void run_log(const char *fmt, ...) {
+static void run_log_ex(int sync_disk, const char *fmt, ...) {
     if (!g_log_fp)
         return;
     uint64_t elapsed = mono_ms() - g_start_ms;
@@ -109,8 +109,13 @@ static void run_log(const char *fmt, ...) {
     va_end(args);
     fputc('\n', g_log_fp);
     fflush(g_log_fp);
-    fsync(fileno(g_log_fp));
+    if (sync_disk) {
+        fsync(fileno(g_log_fp));
+    }
 }
+
+#define run_log(...) run_log_ex(1, __VA_ARGS__)
+#define run_log_fast(...) run_log_ex(0, __VA_ARGS__)
 
 static void run_log_close(void) {
     if (g_log_fp) {
@@ -367,9 +372,9 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         if (is_safe_flag_path(arg)) {
             int rc = mkdir(arg, 0777);
             int err = (rc == 0 || errno == EEXIST) ? 0 : errno;
-            run_log("directive @mkdir %s err=%d", arg, err);
+            run_log_fast("directive @mkdir %s err=%d", arg, err);
         } else {
-            run_log("reject unsafe @mkdir %s", arg);
+            run_log_fast("reject unsafe @mkdir %s", arg);
         }
         return;
     }
@@ -381,9 +386,9 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         if (is_safe_flag_path(arg)) {
             int rc = rmdir(arg);
             int err = (rc == 0 || errno == ENOENT) ? 0 : errno;
-            run_log("directive @rmdir %s err=%d", arg, err);
+            run_log_fast("directive @rmdir %s err=%d", arg, err);
         } else {
-            run_log("reject unsafe @rmdir %s", arg);
+            run_log_fast("reject unsafe @rmdir %s", arg);
         }
         return;
     }
@@ -434,7 +439,7 @@ static void load_config(char *default_profile, size_t prof_len,
                         int *launch_delay_sec) {
     snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
     snprintf(launch_title, title_len, "PPSA38500");
-    *launch_delay_sec = 2;
+    *launch_delay_sec = 0;
 
     char cfg_path[256];
     snprintf(cfg_path, sizeof(cfg_path), "%s/config.json", VMCH_DATA_DIR);
@@ -859,7 +864,7 @@ int main(void) {
         if (line[0] == '!') {
             int ms = atoi(line + 1);
             if (ms > 0 && ms <= 60000) {
-                run_log("delay %dms", ms);
+                run_log_fast("delay %dms", ms);
                 usleep((useconds_t)ms * 1000u);
             }
             continue;

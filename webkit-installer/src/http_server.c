@@ -27,9 +27,8 @@ extern int sceAppInstUtilInitialize(void);
 extern int sceAppInstUtilTerminate(void);
 extern int sceAppInstUtilAppInstallAll(void *);
 
-static uint8_t *load_custom_icon_bytes(size_t *out_size) {
+static uint8_t *load_png_file_bytes(const char *src_path, size_t *out_size) {
     static const uint8_t png_magic[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-    const char *src_path = VMCH_DATA_DIR "/icon0.png";
     struct stat st;
 
     if (stat(src_path, &st) != 0 || st.st_size < 64 || st.st_size > 4 * 1024 * 1024)
@@ -69,7 +68,7 @@ static void apply_custom_icon_if_present(void) {
     const char *dst_path = "/user/app/" VMCH_TITLE_ID "/sce_sys/icon0.png";
     size_t icon_size = 0;
 
-    uint8_t *buf = load_custom_icon_bytes(&icon_size);
+    uint8_t *buf = load_png_file_bytes(src_path, &icon_size);
     if (!buf)
         return;
 
@@ -244,11 +243,17 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         }
     } else {
         size_t custom_icon_size = 0;
-        uint8_t *custom_icon = (strcmp(url, ROUTE_BRAND_ICON) == 0)
-                                   ? load_custom_icon_bytes(&custom_icon_size)
-                                   : NULL;
+        uint8_t *custom_icon = NULL;
+        if (strcmp(url, ROUTE_BRAND_ICON) == 0) {
+            /* Prefer lightweight 128x128 brand-icon.png (64 KiB RGBA in WebKit)
+             * before falling back to full 512x512 icon0.png. */
+            custom_icon = load_png_file_bytes(VMCH_DATA_DIR "/brand-icon.png", &custom_icon_size);
+            if (!custom_icon) {
+                custom_icon = load_png_file_bytes(VMCH_DATA_DIR "/icon0.png", &custom_icon_size);
+            }
+        }
         if (custom_icon) {
-            installer_log("[HTTP] Serving custom /data/vice_machine/icon0.png (%zu bytes)\n",
+            installer_log("[HTTP] Serving custom WebKit brand icon (%zu bytes)\n",
                           custom_icon_size);
             resp = MHD_create_response_from_buffer(custom_icon_size, custom_icon,
                                                    MHD_RESPMEM_MUST_FREE);

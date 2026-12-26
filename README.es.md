@@ -51,7 +51,7 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 ## Estado
 
-**Beta (`v0.2.0-beta.10`)** — UI monocromática minimalista con tu logo `/data/vice_machine/icon0.png` cacheado offline (`/brand-icon.png`), control D-Pad + stick izquierdo, 4 perfiles 120 Hz sin FG (`# @mkdir`/`# @rmdir`/`# @launch`), streaming de ELFs en chunks de 64 KiB (`~20.8 s` en frío en FW 13.60), cierre automático inmediato de WebKit hacia Home (`libSceShellUIUtil`), guardia en caliente 100% operativa (`Lanzar solo Leonida` / `Abrir GTA VI` incluso con `:9021` cerrado), `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.11`)** — Launcher WebKit optimizado en RAM con logo `/brand-icon.png` cacheado offline (`128×128`), cuenta regresiva configurable con `L2`/`R2` (`1s/2s/3s/Manual`, default `2s`), control D-Pad + stick izquierdo, 4 perfiles 120 Hz sin FG (`# @mkdir`/`# @rmdir`/`# @launch`), streaming de ELFs en 64 KiB con drain `150 ms` y `0 s` de espera extra al lanzar GTA VI, cierre inmediato de WebKit hacia Home (`libSceShellUIUtil`), guardia en caliente 100% operativa (`Lanzar solo Leonida` / `Abrir GTA VI`), `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 

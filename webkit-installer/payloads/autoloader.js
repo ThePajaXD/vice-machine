@@ -141,6 +141,13 @@ return async function (api) {
 
   await api.log("[*] Cold boot detected (ports 9021 & 2121 closed).", "info");
 
+  // Wait for profile selection BEFORE fetching relapse.js/autoload.js to keep
+  // WebKit heap pressure minimal during UI countdown & profile selection.
+  const ui = typeof window !== "undefined" ? window.ViceMachineUI : null;
+  if (ui && typeof ui.waitForProfileSelection === "function") {
+    await ui.waitForProfileSelection();
+  }
+
   const choice = selectExploit();
   await api.log(`[*] Auto-dispatch: selected ${choice.file} (${choice.reason})`, "info");
 

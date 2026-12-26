@@ -47,7 +47,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_STREAM_CHUNK")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "last_run.log")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "SHUT_WR")
-    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_DRAIN_TIMEOUT_MS")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_DRAIN_TIMEOUT_MS 150")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "brand-icon.png")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "kstuff_sent")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilLaunchApp")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "dismiss_webkit_to_home")
@@ -94,7 +95,8 @@ def main():
     profiles_dir = os.path.join(REPO_ROOT, "profiles")
     cfg = json.loads(open(os.path.join(profiles_dir, "config.json"), encoding="utf-8").read())
     assert cfg["default_profile"] == "01_vicefx_fsr4_lite.txt"
-    assert cfg["countdown_sec"] == 3
+    assert cfg["countdown_sec"] == 2
+    assert cfg["auto_launch_delay_sec"] == 0
     assert cfg["auto_launch_title"] == "PPSA38500"
     assert cfg["data_dir"] == "/data/vice_machine"
 

@@ -157,7 +157,7 @@ int main(void) {
     daemon = MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_DEBUG,
                               VMCH_PORT, NULL, NULL, &http_on_request,
                               NULL,
-                              MHD_OPTION_THREAD_POOL_SIZE, (unsigned int)8,
+                              MHD_OPTION_THREAD_POOL_SIZE, (unsigned int)4,
                               MHD_OPTION_END);
 
     if (NULL == daemon) {

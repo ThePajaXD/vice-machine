@@ -14,69 +14,42 @@
   var PAGE = window.VMCH_PAGE || {};
   var DATA_DIR = PAGE.dataDir || '/data/vice_machine';
   var GAME_TITLE_ID = PAGE.gameTitleId || 'PPSA38500';
-  var DEFAULT_COUNTDOWN = typeof PAGE.countdownSec === 'number' ? PAGE.countdownSec : 3;
   var STORAGE_KEY = 'vmch_selected_profile';
+  var COUNTDOWN_KEY = 'vmch_countdown_sec';
+  var COUNTDOWN_PRESETS = [1, 2, 3, 0]; // 0 = Manual (paused)
+  var DEFAULT_COUNTDOWN = typeof PAGE.countdownSec === 'number' ? PAGE.countdownSec : 2;
+  try {
+    var savedCd = window.localStorage.getItem(COUNTDOWN_KEY);
+    if (savedCd !== null) {
+      var parsedCd = parseInt(savedCd, 10);
+      if (COUNTDOWN_PRESETS.indexOf(parsedCd) >= 0) DEFAULT_COUNTDOWN = parsedCd;
+    }
+  } catch (e) { }
 
   var PROFILES = [
     {
       id: '01_vicefx_fsr4_lite.txt',
       name: 'ViceFX FSR4 Lite (sin FG)',
       tag: '120Hz · DEFAULT',
-      desc: 'Base Orbis + ViceFX FSR4 (1080p→1440p, 120Hz, fg=0, Anti-Lag) → GTA VI',
-      chain: [
-        'ftpsrv.elf', '!5000',
-        'kstuff.elf', '!7000',
-        'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'ps5-vicefx.elf', '!1000',
-        'pldmgr.elf'
-      ]
+      desc: 'Base Orbis + ViceFX FSR4 (1080p→1440p, 120Hz, fg=0, Anti-Lag) → GTA VI'
     },
     {
       id: '02_vicetuner_40fps.txt',
       name: 'ViceTuner 40 FPS nativo',
       tag: '120Hz · 936p',
-      desc: 'Base Orbis + ViceTuner (1664×936, 40 FPS, 120Hz LFC, fg=0) → GTA VI',
-      chain: [
-        'ftpsrv.elf', '!5000',
-        'kstuff.elf', '!7000',
-        'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'vicetuner.elf', '!1000',
-        'pldmgr.elf'
-      ]
+      desc: 'Base Orbis + ViceTuner (1664×936, 40 FPS, 120Hz LFC, fg=0) → GTA VI'
     },
     {
       id: '03_vicefx_leonida.txt',
       name: 'ViceFX FSR4 Lite + Leonida v0.7.1',
       tag: '120Hz · MOD MENU',
-      desc: 'Base Orbis + ViceFX FSR4 (120Hz, fg=0) + LeonidaLoader_v0.7.1 → GTA VI',
-      chain: [
-        'ftpsrv.elf', '!5000',
-        'kstuff.elf', '!7000',
-        'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'ps5-vicefx.elf', '!1000',
-        'pldmgr.elf', '!1500',
-        'LeonidaLoader_v0.7.1.elf'
-      ]
+      desc: 'Base Orbis + ViceFX FSR4 (120Hz, fg=0) + LeonidaLoader_v0.7.1 → GTA VI'
     },
     {
       id: '04_orbis_clean.txt',
       name: 'Orbis OS limpio (otros juegos)',
       tag: 'ORBIS OS',
-      desc: 'ftpsrv → kstuff → OnionHEN → ps5debug-NG → vrr-on → pldmgr (vuelve al Home)',
-      chain: [
-        'ftpsrv.elf', '!5000',
-        'kstuff.elf', '!7000',
-        'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'pldmgr.elf'
-      ]
+      desc: 'ftpsrv → kstuff → OnionHEN → ps5debug-NG → vrr-on → pldmgr (vuelve al Home)'
     }
   ];
 
@@ -116,6 +89,9 @@
   }
   var logoImg = document.createElement('img');
   logoImg.id = 'brandLogo';
+  logoImg.width = 56;
+  logoImg.height = 56;
+  logoImg.decoding = 'async';
   logoImg.src = '/brand-icon.png';
   logoImg.alt = 'Vice Machine';
   logoImg.onerror = function () {
@@ -193,18 +169,19 @@
 
   // Controls hint bar
   var hints = el('div', 'controlsHint', loader);
-  el('span', null, hints, 'Stick / D-Pad / L1-R1: Cambiar perfil');
-  el('span', null, hints, 'X: Lanzar ahora');
-  el('span', null, hints, 'O: Pausar / Reanudar');
-  el('span', null, hints, '△: Ver / Ocultar log');
+  el('span', null, hints, 'Stick / D-Pad / L1-R1: Perfil');
+  el('span', null, hints, 'L2/R2: Cuenta');
+  el('span', null, hints, 'X: Lanzar');
+  el('span', null, hints, 'O: Pausar');
+  el('span', null, hints, '△: Log');
 
   // Log container
   var wrapper = el('div', 'logWrapper', loader);
   wrapper.appendChild(output);
 
   var mode = 'select'; // 'select' | 'launching' | 'guard' | 'done' | 'error'
-  var paused = false;
-  var remaining = DEFAULT_COUNTDOWN;
+  var paused = DEFAULT_COUNTDOWN === 0;
+  var remaining = DEFAULT_COUNTDOWN > 0 ? DEFAULT_COUNTDOWN : 2;
   var countdownTimer = null;
   var percent = 0;
   var lastMessage = '';
@@ -298,6 +275,24 @@
     renderSelection();
     renderCountdown();
     update(Math.max(percent, 10), 'Perfil seleccionado: ' + PROFILES[selectedIdx].name);
+  }
+
+  function cycleCountdown(delta) {
+    if (mode !== 'select') return;
+    var curIdx = COUNTDOWN_PRESETS.indexOf(DEFAULT_COUNTDOWN);
+    if (curIdx < 0) curIdx = 1;
+    var nextIdx = (curIdx + delta + COUNTDOWN_PRESETS.length) % COUNTDOWN_PRESETS.length;
+    DEFAULT_COUNTDOWN = COUNTDOWN_PRESETS[nextIdx];
+    try { window.localStorage.setItem(COUNTDOWN_KEY, String(DEFAULT_COUNTDOWN)); } catch (e) { }
+    if (DEFAULT_COUNTDOWN === 0) {
+      paused = true;
+      stopCountdown();
+      renderCountdown();
+    } else {
+      paused = false;
+      remaining = DEFAULT_COUNTDOWN;
+      startCountdown();
+    }
   }
 
   function togglePause() {
@@ -493,11 +488,15 @@
         var cross = buttonEdge(b, 0);                                   // Cross
         var circle = buttonEdge(b, 1);                                  // Circle
         var triangle = buttonEdge(b, 3);                                // Triangle
+        var l2 = buttonEdge(b, 6);                                      // L2
+        var r2 = buttonEdge(b, 7);                                      // R2
 
         if (triangle) toggleLogs();
         if (mode === 'select') {
           if (up || left) selectProfile(selectedIdx - 1, true);
           else if (down || right) selectProfile(selectedIdx + 1, true);
+          else if (l2) cycleCountdown(-1);
+          else if (r2) cycleCountdown(1);
           else if (cross) commitProfile();
           else if (circle) togglePause();
         } else if (mode === 'guard') {
@@ -659,7 +658,7 @@
       } else remember(record.target);
     });
     changed.forEach(readLine);
-    while (output.children.length > 60) output.removeChild(output.firstElementChild);
+    while (output.children.length > 20) output.removeChild(output.firstElementChild);
     wrapper.scrollTop = wrapper.scrollHeight;
   });
   observer.observe(output, {

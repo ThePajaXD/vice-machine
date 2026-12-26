@@ -51,7 +51,7 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 
 ## Status
 
-**Beta (`v0.2.0-beta.10`)** — Monochrome minimal UI with offline-cached custom `/data/vice_machine/icon0.png` logo (`/brand-icon.png`), D-Pad + left stick controls, 4 no-FG 120 Hz profiles (`# @mkdir`/`# @rmdir`/`# @launch`), 64 KiB chunked ELF streaming (`~20.8 s` cold boot on FW 13.60), instant WebKit dismiss to Home (`libSceShellUIUtil`), fully interactive warm-boot guard (`ACTION:LEONIDA` / `ACTION:LAUNCH_GAME` even when `:9021` is closed), `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.11`)** — Low-RAM WebKit launcher with offline-cached `/brand-icon.png` (128×128 fast decode), configurable `L2`/`R2` countdown (`1s/2s/3s/Manual`, default `2s`), D-Pad + left stick controls, 4 no-FG 120 Hz profiles (`# @mkdir`/`# @rmdir`/`# @launch`), 64 KiB chunked ELF streaming with `150 ms` EOF drain and `0 s` post-chain launch delay, instant WebKit dismiss to Home (`libSceShellUIUtil`), fully interactive warm-boot guard (`ACTION:LEONIDA` / `ACTION:LAUNCH_GAME`), `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Legal & Clean-Room Policy
 
