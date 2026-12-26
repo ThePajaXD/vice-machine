@@ -45,6 +45,7 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_STREAM_CHUNK")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "last_run.log")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "SHUT_WR")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_DRAIN_TIMEOUT_MS")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "kstuff_sent")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilLaunchApp")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "has_active_session_process")

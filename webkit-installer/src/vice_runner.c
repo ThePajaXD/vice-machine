@@ -43,7 +43,8 @@
 #define VMCH_CONNECT_TIMEOUT_MS 500
 #define VMCH_PROBE_TIMEOUT_MS 300
 #define VMCH_SND_TIMEOUT_SEC 10
-#define VMCH_RCV_TIMEOUT_SEC 3
+#define VMCH_RCV_TIMEOUT_SEC 1
+#define VMCH_DRAIN_TIMEOUT_MS 250
 #define VMCH_RETRY_BACKOFF_US 1500000
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
 
@@ -471,11 +472,27 @@ static int send_elf_file_once(const char *filepath, size_t *out_bytes, int *out_
     }
 
     if (rc == 0) {
-        /* Half-close write side so elfldr sees clean EOF and finishes reading. */
+        /* Half-close write side so elfldr sees clean EOF, then poll briefly
+         * (<=250ms) so fast-closing ELFs sync cleanly without stalling 3s on
+         * resident daemons that keep the socket open. */
         shutdown(fd, SHUT_WR);
+        uint64_t drain_deadline = mono_ms() + VMCH_DRAIN_TIMEOUT_MS;
         uint8_t drain[64];
         for (;;) {
-            ssize_t r = recv(fd, drain, sizeof(drain), 0);
+            uint64_t now = mono_ms();
+            if (now >= drain_deadline)
+                break;
+            struct pollfd pfd;
+            pfd.fd = fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, (int)(drain_deadline - now));
+            if (pr <= 0) {
+                if (pr < 0 && errno == EINTR)
+                    continue;
+                break;
+            }
+            ssize_t r = recv(fd, drain, sizeof(drain), MSG_DONTWAIT);
             if (r == 0)
                 break;
             if (r < 0) {
