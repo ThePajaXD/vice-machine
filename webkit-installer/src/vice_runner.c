@@ -75,6 +75,8 @@ extern int sceUserServiceInitialize(void *);
 extern int sceUserServiceGetForegroundUser(int *);
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilTerminate(void);
+extern int32_t sceLncUtilGetAppId(const char *title_id);
+extern int32_t sceLncUtilKillApp(int32_t app_id);
 extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
 
 static uint64_t mono_ms(void) {
@@ -619,6 +621,22 @@ static int send_elf_file(const char *filepath, int max_retries,
     return rc;
 }
 
+static void close_app_by_title(const char *title_id) {
+    if (!title_id || !title_id[0])
+        return;
+
+    sceLncUtilInitialize();
+    int32_t app_id = sceLncUtilGetAppId(title_id);
+    int32_t rc = 0;
+    if (app_id > 0) {
+        rc = sceLncUtilKillApp(app_id);
+    }
+    sceLncUtilTerminate();
+
+    run_log("close title=%s app_id=0x%08x rc=0x%08x",
+            title_id, (uint32_t)app_id, (uint32_t)rc);
+}
+
 static void launch_title_uri(const char *title_id) {
     if (!title_id || !title_id[0])
         return;
@@ -700,6 +718,7 @@ int main(void) {
         run_log("action=LEONIDA rc=%d bytes=%zu errno=%d", rc, sent, err);
         if (rc == 0) {
             vmch_notify("Vice Machine: Leonida v0.7.1 lanzado");
+            close_app_by_title(VMCH_TITLE_ID);
             run_log_close();
             return 0;
         }
@@ -709,6 +728,8 @@ int main(void) {
     }
 
     if (strcmp(slot_val, "ACTION:LAUNCH_GAME") == 0) {
+        close_app_by_title(VMCH_TITLE_ID);
+        usleep(300000);
         launch_title_uri(launch_title);
         run_log_close();
         return 0;
@@ -829,7 +850,16 @@ int main(void) {
         if (!no_auto_launch && launch_title[0]) {
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
+            /* Close Vice Machine WebKit app before launching game to free WebKit RAM. */
+            if (fail_count == 0) {
+                close_app_by_title(VMCH_TITLE_ID);
+                usleep(300000);
+            }
             launch_title_uri(launch_title);
+        } else if (fail_count == 0) {
+            /* Clean Orbis OS boot: auto-close browser back to Home Screen. */
+            usleep(400000);
+            close_app_by_title(VMCH_TITLE_ID);
         }
     }
 

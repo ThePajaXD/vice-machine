@@ -107,7 +107,10 @@
         status.textContent = 'Vice Machine (VMCH00001) instalado correctamente';
         status.className = 'status success';
         progress.className = 'progress success';
-        detail.textContent = 'Sincroniza /data/vice_machine/ con vice-sync y abre "Vice Machine" desde el inicio de tu PS5.';
+        detail.textContent = 'Cerrando navegador… Abre "Vice Machine" desde el menú principal de tu PS5.';
+        setTimeout(function () {
+          try { window.close(); } catch (e) { }
+        }, 1200);
       })
       .catch(function (error) { fail(error.message); });
   }

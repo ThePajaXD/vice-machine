@@ -587,7 +587,7 @@
       } else if (mode !== 'guard') {
         mode = 'done';
         stopGamepad();
-        update(100, 'Cadena completada — listo para GTA VI (' + GAME_TITLE_ID + ').', 'done');
+        update(100, 'Runner activo — cargando cadena y cerrando al terminar…', 'done');
       }
       observer.disconnect();
       return;
