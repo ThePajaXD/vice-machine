@@ -8,6 +8,7 @@
  */
 
 #include <microhttpd.h>
+#include <ps5/kernel.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -69,9 +70,49 @@ static pid_t find_pid(const char *name) {
     return pid;
 }
 
+typedef struct {
+    unsigned int size;
+    uint32_t user_id;
+} SceShellUIUtilLaunchByUriParam;
+
 extern int sceNetCtlInit(void);
+extern int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
+                                    uint32_t flags, const void *pOpt, int *pRes);
 extern int sceUserServiceInitialize(void *);
 extern int sceUserServiceGetForegroundUser(int *);
+extern int sceUserServiceGetInitialUser(int *);
+
+static void dismiss_installer_browser_to_home(void) {
+    int mod = sceKernelLoadStartModule("/system_ex/common_ex/lib/libSceShellUIUtil.sprx",
+                                       0, NULL, 0, NULL, NULL);
+    if (mod < 0)
+        return;
+
+    int (*p_init)(void) =
+        (int (*)(void))(uintptr_t)kernel_dynlib_dlsym(-1, (uint32_t)mod, "sceShellUIUtilInitialize");
+    int (*p_launch_uri)(const char *, SceShellUIUtilLaunchByUriParam *) =
+        (int (*)(const char *, SceShellUIUtilLaunchByUriParam *))(uintptr_t)kernel_dynlib_dlsym(
+            -1, (uint32_t)mod, "sceShellUIUtilLaunchByUri");
+    if (!p_init || !p_launch_uri)
+        return;
+
+    p_init();
+
+    SceShellUIUtilLaunchByUriParam param;
+    memset(&param, 0, sizeof(param));
+    param.size = sizeof(param);
+
+    int uid = 0;
+    if (sceUserServiceGetForegroundUser(&uid) != 0 || uid <= 0) {
+        if (sceUserServiceGetInitialUser(&uid) != 0 || uid <= 0) {
+            uid = 0;
+        }
+    }
+    param.user_id = (uint32_t)uid;
+
+    int rc = p_launch_uri("pshomeui:navigateToHome?bootCondition=psButton", &param);
+    installer_log("[VMCH] Dismissed installer browser to Home (rc=0x%08x)\n", (unsigned int)rc);
+}
 
 __attribute__((used)) volatile const char vmch_version_sig[] =
     "VMCH_VER:" VMCH_FULL_VERSION;
@@ -169,6 +210,10 @@ int main(void) {
 
     if (daemon)
         MHD_stop_daemon(daemon);
+
+    if (atomic_load(&install_completed)) {
+        dismiss_installer_browser_to_home();
+    }
 
     sleep(1);
 

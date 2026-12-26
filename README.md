@@ -51,7 +51,7 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 
 ## Status
 
-**Beta (`v0.2.0-beta.8`)** — Monochrome minimal UI (D-Pad + left analog stick), 4 no-FG 120 Hz profiles with `# @mkdir`/`# @rmdir`/`# @launch` directives, 64 KiB chunked ELF streaming (`~22.7 s` full 8-payload cold boot on FW 13.60), auto-close browser on `@no-auto-launch`, wired warm-boot guard actions, `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status`, custom `icon0.png`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.9`)** — Monochrome minimal UI (D-Pad + left analog stick), 4 no-FG 120 Hz profiles with `# @mkdir`/`# @rmdir`/`# @launch` directives, 64 KiB chunked ELF streaming (`~20.8 s` cold boot on FW 13.60), instant WebKit dismiss to Home via `libSceShellUIUtil` (`pshomeui:navigateToHome`) right after handoff/install, wired warm-boot guard actions, `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status`, custom `icon0.png`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Legal & Clean-Room Policy
 

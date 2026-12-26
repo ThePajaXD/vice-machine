@@ -18,6 +18,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <ps5/kernel.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -69,15 +70,20 @@ typedef struct {
     uint32_t check_flag;
 } LncAppParam;
 
+typedef struct {
+    unsigned int size;
+    uint32_t user_id;
+} SceShellUIUtilLaunchByUriParam;
+
 extern int sceKernelSendNotificationRequest(int device, notify_request_t *request,
                                             size_t size, int unused);
+extern int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
+                                    uint32_t flags, const void *pOpt, int *pRes);
 extern int sceUserServiceInitialize(void *);
 extern int sceUserServiceGetForegroundUser(int *);
+extern int sceUserServiceGetInitialUser(int *);
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilTerminate(void);
-extern int32_t sceLncUtilGetAppId(const char *title_id);
-extern int32_t sceLncUtilGetAppIdOfRunningBigApp(void);
-extern int32_t sceLncUtilKillApp(int32_t app_id);
 extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
 
 static uint64_t mono_ms(void) {
@@ -622,26 +628,89 @@ static int send_elf_file(const char *filepath, int max_retries,
     return rc;
 }
 
-/* Close VMCH00001 on @no-auto-launch cold boots (single LncUtil session).
- * Never called before launch_title_uri(), because PS5 LncUtil IPC hangs if
- * initialized twice in the same process and launching a title already closes
- * the WebKit launcher automatically. */
-static void close_launcher_app(void) {
-    sceLncUtilInitialize();
-    int32_t app_id = sceLncUtilGetAppId(VMCH_TITLE_ID);
-    const char *src = "title";
-    if (app_id <= 0) {
-        app_id = sceLncUtilGetAppIdOfRunningBigApp();
-        src = "bigapp";
-    }
-    int32_t rc = 0;
-    if (app_id > 0) {
-        rc = sceLncUtilKillApp(app_id);
-    }
-    sceLncUtilTerminate();
+static int is_process_running(const char *substr) {
+    int mib[4] = {1, 14, 8, 0};
+    pid_t mypid = getpid();
+    size_t buf_size = 0;
+    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
+        return 0;
 
-    run_log("close launcher src=%s app_id=0x%08x rc=0x%08x",
-            src, (uint32_t)app_id, (uint32_t)rc);
+    buf_size += buf_size / 4;
+    uint8_t *buf = malloc(buf_size);
+    if (!buf)
+        return 0;
+
+    int found = 0;
+    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
+        const uint8_t *end = buf + buf_size;
+        for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
+            int ki_structsize = *(const int *)ptr;
+            if (ki_structsize < 467 || ptr + ki_structsize > end)
+                break;
+            pid_t ki_pid = *(const pid_t *)(ptr + 72);
+            char tdname[24];
+            memcpy(tdname, ptr + 447, 19);
+            tdname[19] = '\0';
+            ptr += ki_structsize;
+
+            if (ki_pid != mypid && str_icontains(tdname, substr)) {
+                found = 1;
+                break;
+            }
+        }
+    }
+
+    free(buf);
+    return found;
+}
+
+/* Dismiss WebKit browser (SceNKWebProcess) cleanly by navigating Orbis OS to
+ * the Home Screen via libSceShellUIUtil.sprx — avoids OS crash dialogs and
+ * keeps WebKit open only for the ~3s profile selection + handoff. */
+static void dismiss_webkit_to_home(void) {
+    if (!is_process_running("SceNKWebProcess")) {
+        run_log("webkit not running (skip dismiss)");
+        return;
+    }
+
+    int user_prio = 256;
+    sceUserServiceInitialize(&user_prio);
+
+    int mod = sceKernelLoadStartModule("/system_ex/common_ex/lib/libSceShellUIUtil.sprx",
+                                       0, NULL, 0, NULL, NULL);
+    if (mod < 0) {
+        run_log("webkit dismiss: load libSceShellUIUtil failed 0x%08x", (uint32_t)mod);
+        return;
+    }
+
+    int (*p_init)(void) =
+        (int (*)(void))(uintptr_t)kernel_dynlib_dlsym(-1, (uint32_t)mod, "sceShellUIUtilInitialize");
+    int (*p_launch_uri)(const char *, SceShellUIUtilLaunchByUriParam *) =
+        (int (*)(const char *, SceShellUIUtilLaunchByUriParam *))(uintptr_t)kernel_dynlib_dlsym(
+            -1, (uint32_t)mod, "sceShellUIUtilLaunchByUri");
+
+    if (!p_init || !p_launch_uri) {
+        run_log("webkit dismiss: dlsym libSceShellUIUtil failed");
+        return;
+    }
+
+    p_init();
+
+    SceShellUIUtilLaunchByUriParam param;
+    memset(&param, 0, sizeof(param));
+    param.size = sizeof(param);
+
+    int uid = 0;
+    if (sceUserServiceGetForegroundUser(&uid) != 0 || uid <= 0) {
+        if (sceUserServiceGetInitialUser(&uid) != 0 || uid <= 0) {
+            uid = 0;
+        }
+    }
+    param.user_id = (uint32_t)uid;
+
+    int rc = p_launch_uri("pshomeui:navigateToHome?bootCondition=psButton", &param);
+    run_log("webkit dismiss to home uid=0x%08x rc=0x%08x", param.user_id, (uint32_t)rc);
+    usleep(150000);
 }
 
 static void launch_title_uri(const char *title_id) {
@@ -725,6 +794,7 @@ int main(void) {
         run_log("action=LEONIDA rc=%d bytes=%zu errno=%d", rc, sent, err);
         if (rc == 0) {
             vmch_notify("Vice Machine: Leonida v0.7.1 lanzado");
+            dismiss_webkit_to_home();
             run_log_close();
             return 0;
         }
@@ -734,6 +804,7 @@ int main(void) {
     }
 
     if (strcmp(slot_val, "ACTION:LAUNCH_GAME") == 0) {
+        dismiss_webkit_to_home();
         launch_title_uri(launch_title);
         run_log_close();
         return 0;
@@ -766,6 +837,9 @@ int main(void) {
 
     run_log("profile=%s", profile_name);
     vmch_notify("Vice Machine Beta: ejecutando %s", profile_name);
+    /* WebKit handoff is complete; close browser immediately so it stays open
+     * only for the profile selector while payloads run natively in background. */
+    dismiss_webkit_to_home();
 
     char line[256];
     int ok_count = 0;
@@ -854,12 +928,7 @@ int main(void) {
         if (!no_auto_launch && launch_title[0]) {
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
-            /* Launching the target title automatically closes VMCH00001 on Orbis OS. */
             launch_title_uri(launch_title);
-        } else if (fail_count == 0) {
-            /* Clean Orbis OS boot (@no-auto-launch): close browser back to Home Screen. */
-            usleep(400000);
-            close_launcher_app();
         }
     }
 

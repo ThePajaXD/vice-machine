@@ -50,10 +50,11 @@ jobs:
       - name: Check C syntax (vice_runner.c)
         run: |
           STUBS="$(mktemp -d)"
-          mkdir -p "$STUBS/sys"
+          mkdir -p "$STUBS/sys" "$STUBS/ps5"
           printf '#pragma once\ntypedef struct { char message[1024]; } notify_request_t;\n' > "$STUBS/installer_support.h"
           printf '#pragma once\n' > "$STUBS/vicemachine_version.h"
           printf '#pragma once\n#include <stddef.h>\nint sysctl(const int *, unsigned int, void *, size_t *, const void *, size_t);\n' > "$STUBS/sys/sysctl.h"
+          printf '#pragma once\n#include <stdint.h>\nintptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym);\n' > "$STUBS/ps5/kernel.h"
           cc -fsyntax-only -Os -Wall -Wextra -Werror \
             -Iwebkit-installer/include -I"$STUBS" \
             webkit-installer/src/vice_runner.c
