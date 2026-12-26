@@ -49,6 +49,14 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 ./tools/vice-sync --host <PS5_IP> --status
 ```
 
+## Payload Manager (`pldmgr`) Repository
+
+Add this custom repository URL in **PS5 Payload Manager (`pldmgr`)** to install or update `ViceMachine_WebKit.elf` directly from the console:
+
+```text
+https://raw.githubusercontent.com/ThePajaXD/vice-machine/main/pldmgr/payloads.json
+```
+
 ## Status
 
 **v0.3.1 (Stable)** — Low-RAM WebKit launcher with offline-cached `/brand-icon.png` (`128×128`), configurable `L2`/`R2` countdown (`1s/2s/3s/Manual`, default `2s`), D-Pad + left stick controls, 4 no-FG 120 Hz profiles (`# @mkdir`/`# @rmdir`/`# @launch-now`/`# @wait-vicefx` so ViceFX claims `0x8f6b000` cleanly with zero 25 s port-744 delay before `ps5debug-NG` + `LeonidaLoader` attach, `L1+R1+Touchpad` menu key), 64 KiB chunked ELF streaming, instant WebKit dismiss to Home (`libSceShellUIUtil`), interactive warm-boot guard, `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).

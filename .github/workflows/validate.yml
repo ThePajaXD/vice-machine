@@ -37,6 +37,7 @@ jobs:
           for j in \
             webkit-installer/assets/param.json.template \
             profiles/config.json \
+            pldmgr/payloads.json \
             tools/presets/*.json; do
             python3 -m json.tool "$j" > /dev/null
           done
