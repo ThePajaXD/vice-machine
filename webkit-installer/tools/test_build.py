@@ -49,7 +49,7 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "kstuff_sent")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilLaunchApp")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilKillApp")
-    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "close_app_by_title")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "close_launcher_app")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "has_active_session_process")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@no-auto-launch")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@mkdir")

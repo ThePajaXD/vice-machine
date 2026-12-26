@@ -72,10 +72,6 @@ static pid_t find_pid(const char *name) {
 extern int sceNetCtlInit(void);
 extern int sceUserServiceInitialize(void *);
 extern int sceUserServiceGetForegroundUser(int *);
-extern int sceLncUtilInitialize(void);
-extern int sceLncUtilTerminate(void);
-extern int32_t sceLncUtilGetAppId(const char *title_id);
-extern int32_t sceLncUtilKillApp(int32_t app_id);
 
 __attribute__((used)) volatile const char vmch_version_sig[] =
     "VMCH_VER:" VMCH_FULL_VERSION;
@@ -169,19 +165,10 @@ int main(void) {
     }
     installer_log_wakeup();
 
-    usleep(900000);
+    usleep(800000);
 
     if (daemon)
         MHD_stop_daemon(daemon);
-
-    if (atomic_load(&install_completed)) {
-        sceLncUtilInitialize();
-        int32_t app_id = sceLncUtilGetAppId(VMCH_TITLE_ID);
-        if (app_id > 0) {
-            sceLncUtilKillApp(app_id);
-        }
-        sceLncUtilTerminate();
-    }
 
     sleep(1);
 

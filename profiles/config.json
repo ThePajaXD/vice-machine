@@ -2,6 +2,6 @@
   "default_profile": "01_vicefx_fsr4_lite.txt",
   "countdown_sec": 3,
   "auto_launch_title": "PPSA38500",
-  "auto_launch_delay_sec": 1,
+  "auto_launch_delay_sec": 2,
   "data_dir": "/data/vice_machine"
 }

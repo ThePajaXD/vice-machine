@@ -27,9 +27,9 @@
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!500',
-        'vrr-on.elf', '!500',
-        'ps5-vicefx.elf', '!500',
+        'ps5debug-NG.elf', '!1000',
+        'vrr-on.elf', '!1000',
+        'ps5-vicefx.elf', '!1000',
         'pldmgr.elf'
       ]
     },
@@ -42,9 +42,9 @@
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!500',
-        'vrr-on.elf', '!500',
-        'vicetuner.elf', '!500',
+        'ps5debug-NG.elf', '!1000',
+        'vrr-on.elf', '!1000',
+        'vicetuner.elf', '!1000',
         'pldmgr.elf'
       ]
     },
@@ -57,10 +57,10 @@
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!500',
-        'vrr-on.elf', '!500',
-        'ps5-vicefx.elf', '!500',
-        'pldmgr.elf', '!1000',
+        'ps5debug-NG.elf', '!1000',
+        'vrr-on.elf', '!1000',
+        'ps5-vicefx.elf', '!1000',
+        'pldmgr.elf', '!1500',
         'LeonidaLoader_v0.7.1.elf'
       ]
     },
@@ -73,8 +73,8 @@
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!500',
-        'vrr-on.elf', '!500',
+        'ps5debug-NG.elf', '!1000',
+        'vrr-on.elf', '!1000',
         'pldmgr.elf'
       ]
     }

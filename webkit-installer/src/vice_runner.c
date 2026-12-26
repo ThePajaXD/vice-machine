@@ -76,6 +76,7 @@ extern int sceUserServiceGetForegroundUser(int *);
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilTerminate(void);
 extern int32_t sceLncUtilGetAppId(const char *title_id);
+extern int32_t sceLncUtilGetAppIdOfRunningBigApp(void);
 extern int32_t sceLncUtilKillApp(int32_t app_id);
 extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
 
@@ -621,20 +622,26 @@ static int send_elf_file(const char *filepath, int max_retries,
     return rc;
 }
 
-static void close_app_by_title(const char *title_id) {
-    if (!title_id || !title_id[0])
-        return;
-
+/* Close VMCH00001 on @no-auto-launch cold boots (single LncUtil session).
+ * Never called before launch_title_uri(), because PS5 LncUtil IPC hangs if
+ * initialized twice in the same process and launching a title already closes
+ * the WebKit launcher automatically. */
+static void close_launcher_app(void) {
     sceLncUtilInitialize();
-    int32_t app_id = sceLncUtilGetAppId(title_id);
+    int32_t app_id = sceLncUtilGetAppId(VMCH_TITLE_ID);
+    const char *src = "title";
+    if (app_id <= 0) {
+        app_id = sceLncUtilGetAppIdOfRunningBigApp();
+        src = "bigapp";
+    }
     int32_t rc = 0;
     if (app_id > 0) {
         rc = sceLncUtilKillApp(app_id);
     }
     sceLncUtilTerminate();
 
-    run_log("close title=%s app_id=0x%08x rc=0x%08x",
-            title_id, (uint32_t)app_id, (uint32_t)rc);
+    run_log("close launcher src=%s app_id=0x%08x rc=0x%08x",
+            src, (uint32_t)app_id, (uint32_t)rc);
 }
 
 static void launch_title_uri(const char *title_id) {
@@ -718,7 +725,6 @@ int main(void) {
         run_log("action=LEONIDA rc=%d bytes=%zu errno=%d", rc, sent, err);
         if (rc == 0) {
             vmch_notify("Vice Machine: Leonida v0.7.1 lanzado");
-            close_app_by_title(VMCH_TITLE_ID);
             run_log_close();
             return 0;
         }
@@ -728,8 +734,6 @@ int main(void) {
     }
 
     if (strcmp(slot_val, "ACTION:LAUNCH_GAME") == 0) {
-        close_app_by_title(VMCH_TITLE_ID);
-        usleep(300000);
         launch_title_uri(launch_title);
         run_log_close();
         return 0;
@@ -850,16 +854,12 @@ int main(void) {
         if (!no_auto_launch && launch_title[0]) {
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
-            /* Close Vice Machine WebKit app before launching game to free WebKit RAM. */
-            if (fail_count == 0) {
-                close_app_by_title(VMCH_TITLE_ID);
-                usleep(300000);
-            }
+            /* Launching the target title automatically closes VMCH00001 on Orbis OS. */
             launch_title_uri(launch_title);
         } else if (fail_count == 0) {
-            /* Clean Orbis OS boot: auto-close browser back to Home Screen. */
+            /* Clean Orbis OS boot (@no-auto-launch): close browser back to Home Screen. */
             usleep(400000);
-            close_app_by_title(VMCH_TITLE_ID);
+            close_launcher_app();
         }
     }
 
