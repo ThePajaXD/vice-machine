@@ -47,6 +47,18 @@ jobs:
           node --check webkit-installer/frontend/host/app.js
           node --check webkit-installer/frontend/launcher/app.js
 
+      - name: Check C syntax (vice_runner.c)
+        run: |
+          STUBS="$(mktemp -d)"
+          mkdir -p "$STUBS/sys"
+          printf '#pragma once\ntypedef struct { char message[1024]; } notify_request_t;\n' > "$STUBS/installer_support.h"
+          printf '#pragma once\n' > "$STUBS/vicemachine_version.h"
+          printf '#pragma once\n#include <stddef.h>\nint sysctl(const int *, unsigned int, void *, size_t *, const void *, size_t);\n' > "$STUBS/sys/sysctl.h"
+          cc -fsyntax-only -Os -Wall -Wextra -Werror \
+            -Iwebkit-installer/include -I"$STUBS" \
+            webkit-installer/src/vice_runner.c
+          rm -rf "$STUBS"
+
       - name: Run WebKit isolation & vice-sync test suites
         run: |
           python3 webkit-installer/tools/test_build.py

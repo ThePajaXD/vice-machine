@@ -23,5 +23,17 @@
         "patch-noblur"
       ]
     }
-  }
+  },
+  "dirs": [
+    "/data/viceFx/ps5-fg-gens0",
+    "/data/viceFx/ps5-fg-codemem-on",
+    "/data/viceFx/ps5-fg-f5-nodyn",
+    "/data/viceFx/ps5-fg-upscaler-fsr4",
+    "/data/viceFx/ps5-fg-profile-1080",
+    "/data/viceFx/ps5-fg-upscale-keep",
+    "/data/viceFx/ps5-fg-antilag",
+    "/data/viceFx/ps5-fg-patch-qualitylock",
+    "/data/viceFx/ps5-fg-patch-weather-story",
+    "/data/viceFx/ps5-fg-patch-noblur"
+  ]
 }

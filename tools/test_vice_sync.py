@@ -140,11 +140,35 @@ def test_fetch_last_run_log():
         pass
 
 
+def test_preset_dirs_and_smart_backup():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        backup_root = tmp_path / "backups"
+        heavy_payload = make_dummy_elf(b"big-vicefx")
+        client = MockFtpClient({
+            "/data/vice_machine/payloads/ps5-vicefx.elf": heavy_payload,
+            "/data/vice_machine/config.json": b'{"default_profile": "01_vicefx_fsr4_lite.txt"}\n',
+        })
+        summary = vice_sync.sync_to_ps5(
+            client,
+            backup_root=backup_root,
+            preset_name="base-fsr4",
+        )
+        assert "/data/viceFx/ps5-fg-gens0" in client.dirs
+        assert "/data/viceFx/ps5-fg-upscaler-fsr4" in client.dirs
+        assert "/data/viceFx/ps5-fg-codemem-on" in client.dirs
+        assert "/data/viceFx/ps5-fg-gens0" in summary["preset_dirs"]
+        # Smart backup skips heavy payloads/ when payloads_dir is not being synced
+        snap_manifest = json.loads((Path(summary["backup_dir"]) / "backup_manifest.json").read_text())
+        assert "/data/vice_machine/payloads/ps5-vicefx.elf" not in snap_manifest["files"]
+
+
 def main():
     test_isolation_guard()
     test_sync_preserves_existing_and_verifies_sha256()
     test_preset_and_rollback()
     test_fetch_last_run_log()
+    test_preset_dirs_and_smart_backup()
     for preset in ("base-fsr4", "base-40fps", "pro-quality"):
         data = vice_sync.load_preset(preset)
         assert data["name"] == preset

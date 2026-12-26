@@ -130,7 +130,11 @@ class FtpClient:
             return None
 
     def file_exists(self, remote_path: str) -> bool:
-        return self.read_file(remote_path) is not None
+        parent = os.path.dirname(remote_path) or "/"
+        name = os.path.basename(remote_path)
+        if name and name in self.list_dir(parent):
+            return True
+        return False
 
     def write_file(self, remote_path: str, data: bytes) -> None:
         ensure_safe_remote_path(remote_path)
@@ -176,15 +180,20 @@ def load_preset(preset_name: str, presets_dir: Path = DEFAULT_PRESETS_DIR) -> di
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def snapshot_remote(client, backup_root: Path, extra_paths=None) -> Path:
-    """Back up /data/vice_machine/ (and any extra preset target files) locally before writing."""
+def snapshot_remote(client, backup_root: Path, extra_paths=None, include_payloads: bool = False) -> Path:
+    """Back up /data/vice_machine/ (and any extra preset target files) locally before writing.
+
+    Only downloads /data/vice_machine/payloads/ (~80+ MB) when include_payloads=True
+    (i.e. when syncing payloads), keeping --icon / --apply-preset / profile syncs fast.
+    """
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     snap_dir = backup_root / ts
     files_dir = snap_dir / "files"
     files_dir.mkdir(parents=True, exist_ok=True)
 
     remote_targets = [f"{REMOTE_BASE}/config.json"]
-    for sub in ("profiles", "payloads"):
+    subs = ("profiles", "payloads") if include_payloads else ("profiles",)
+    for sub in subs:
         sub_dir = f"{REMOTE_BASE}/{sub}"
         for name in client.list_dir(sub_dir):
             remote_targets.append(f"{sub_dir}/{name}")
@@ -295,6 +304,7 @@ def sync_to_ps5(
         "uploaded_icon": None,
         "applied_preset": None,
         "preset_files": [],
+        "preset_dirs": [],
     }
 
     staged_payloads = []
@@ -308,7 +318,12 @@ def sync_to_ps5(
         preset_targets.extend(preset.get("text_files", {}).keys())
 
     if not dry_run:
-        snap = snapshot_remote(client, backup_root, extra_paths=preset_targets)
+        snap = snapshot_remote(
+            client,
+            backup_root,
+            extra_paths=preset_targets,
+            include_payloads=bool(staged_payloads),
+        )
         summary["backup_dir"] = str(snap)
         client.ensure_dir(f"{REMOTE_BASE}/profiles")
         client.ensure_dir(f"{REMOTE_BASE}/payloads")
@@ -371,6 +386,11 @@ def sync_to_ps5(
             if not dry_run:
                 client.write_file(rpath, text.encode("utf-8"))
             summary["preset_files"].append(rpath)
+        for rdir in sorted(preset.get("dirs", [])):
+            ensure_safe_remote_path(rdir)
+            if not dry_run:
+                client.ensure_dir(rdir)
+            summary["preset_dirs"].append(rdir)
 
     return summary
 

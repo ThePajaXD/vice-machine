@@ -72,6 +72,7 @@
       finished = true;
       if (Number(summary[1]) !== 0) update(percent, 'Instalación fallida. Revisa el log.', 'error');
       else update(100, sent ? 'Instalador lanzado — sigue el progreso en :18184.' : 'Listo.', 'done');
+      observer.disconnect();
       return;
     }
     if (error) { update(percent, 'Error en instalación. Revisa el log.', 'error'); return; }

@@ -34,6 +34,8 @@ static pid_t find_pid(const char *name) {
         return -1;
     }
 
+    /* Leave 25% headroom in case processes spawn between size query and read. */
+    buf_size += buf_size / 4;
     if (!(buf = malloc(buf_size))) {
         installer_log("[VMCH] malloc failed\n");
         return -1;
@@ -47,15 +49,18 @@ static pid_t find_pid(const char *name) {
 
     /* KERN_PROC_ALL scan matching FreeBSD 12 / Orbis kinfo_proc layout
      * (ki_pid @ 72, ki_tdname @ 447). */
-    for (uint8_t *ptr = buf; ptr + 448 < (buf + buf_size);) {
-        int ki_structsize = *(int *)ptr;
-        if (ki_structsize <= 0)
+    const uint8_t *end = buf + buf_size;
+    for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
+        int ki_structsize = *(const int *)ptr;
+        if (ki_structsize < 467 || ptr + ki_structsize > end)
             break;
-        pid_t ki_pid = *(pid_t *)&ptr[72];
-        char *ki_tdname = (char *)&ptr[447];
+        pid_t ki_pid = *(const pid_t *)(ptr + 72);
+        char tdname[24];
+        memcpy(tdname, ptr + 447, 19);
+        tdname[19] = '\0';
 
         ptr += ki_structsize;
-        if (!strcmp(name, ki_tdname) && ki_pid != mypid) {
+        if (!strcmp(name, tdname) && ki_pid != mypid) {
             pid = ki_pid;
         }
     }

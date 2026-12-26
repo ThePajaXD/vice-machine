@@ -63,14 +63,17 @@ static void apply_custom_icon_if_present(void) {
 
     FILE *out = fopen(dst_path, "wb");
     if (!out) {
+        installer_log("[VMCH] Failed to open %s for custom icon\n", dst_path);
         free(buf);
         return;
     }
     int wrote_ok = (fwrite(buf, 1, (size_t)st.st_size, out) == (size_t)st.st_size);
     fclose(out);
     free(buf);
-    if (!wrote_ok)
+    if (!wrote_ok) {
+        installer_log("[VMCH] Short write applying custom icon to %s\n", dst_path);
         return;
+    }
 
     if (sceAppInstUtilInitialize() != 0)
         return;

@@ -225,6 +225,7 @@ static int has_active_session_process(char *matched_out, size_t matched_len) {
     if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
         return 0;
 
+    buf_size += buf_size / 4;
     uint8_t *buf = malloc(buf_size);
     if (!buf)
         return 0;
