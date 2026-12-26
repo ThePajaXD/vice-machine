@@ -92,6 +92,13 @@ class FtpClient:
             except ftplib.error_perm:
                 pass
 
+    def remove_dir(self, remote_dir: str) -> None:
+        ensure_safe_remote_path(remote_dir)
+        try:
+            self.ftp.rmd(remote_dir)
+        except ftplib.error_perm:
+            pass
+
     def list_dir(self, remote_dir: str) -> list:
         """List files in remote_dir using LIST (compatible with PS5 ftpsrv.elf, which lacks NLST)."""
         lines = []
@@ -305,6 +312,7 @@ def sync_to_ps5(
         "applied_preset": None,
         "preset_files": [],
         "preset_dirs": [],
+        "preset_removed_dirs": [],
     }
 
     staged_payloads = []
@@ -391,6 +399,11 @@ def sync_to_ps5(
             if not dry_run:
                 client.ensure_dir(rdir)
             summary["preset_dirs"].append(rdir)
+        for rdir in sorted(preset.get("remove_dirs", [])):
+            ensure_safe_remote_path(rdir)
+            if not dry_run:
+                client.remove_dir(rdir)
+            summary["preset_removed_dirs"].append(rdir)
 
     return summary
 

@@ -48,7 +48,7 @@ Dedicated, standalone offline PS5 WebKit Home Screen launcher and profile kit fo
 
 ## Status
 
-**Beta (`v0.2.0-beta.5`)** — Monochrome minimal UI, 4 no-FG profiles with full Orbis OS parity, 64 KiB chunked ELF streaming (`~22.7 s` full 8-payload cold boot on FW 13.60), wired warm-boot guard actions (`ACTION:LEONIDA` / `ACTION:LAUNCH_GAME`), `/data/vice_machine/last_run.log` + `vice-sync --logs`, custom `icon0.png`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.6`)** — Monochrome minimal UI (D-Pad + left analog stick), 4 no-FG 120 Hz profiles with `# @mkdir`/`# @rmdir`/`# @launch` directives, 64 KiB chunked ELF streaming (`~19.7 s` cold boot on FW 13.60), wired warm-boot guard actions, `/data/vice_machine/last_run.log` + `vice-sync --logs`, custom `icon0.png`, and automated GitHub Releases. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Legal & Clean-Room Policy
 

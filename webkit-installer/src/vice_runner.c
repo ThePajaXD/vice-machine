@@ -292,6 +292,94 @@ static int is_safe_filename(const char *name) {
     return 1;
 }
 
+static int is_safe_title_id(const char *tid) {
+    if (!tid)
+        return 0;
+    size_t len = strlen(tid);
+    if (len < 4 || len > 16)
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        if (!isalnum((unsigned char)tid[i]))
+            return 0;
+    }
+    return 1;
+}
+
+/* Strict whitelist for profile flag directives (# @mkdir / # @rmdir):
+ * allows only a single leaf entry directly under /data/viceFx/,
+ * /data/vicetuner/, or /data/vice_machine/. */
+static int is_safe_flag_path(const char *path) {
+    static const char *const prefixes[] = {
+        "/data/viceFx/",
+        "/data/vicetuner/",
+        VMCH_DATA_DIR "/"
+    };
+    if (!path || !path[0])
+        return 0;
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        size_t plen = strlen(prefixes[i]);
+        if (strncmp(path, prefixes[i], plen) == 0) {
+            return is_safe_filename(path + plen);
+        }
+    }
+    return 0;
+}
+
+static void handle_profile_directive(const char *line, int *no_auto_launch,
+                                     char *launch_title, size_t title_len) {
+    const char *p = line + 1;
+    while (*p && isspace((unsigned char)*p))
+        p++;
+    if (*p != '@')
+        return;
+
+    if (strncmp(p, "@no-auto-launch", 15) == 0 &&
+        (p[15] == '\0' || isspace((unsigned char)p[15]))) {
+        *no_auto_launch = 1;
+        return;
+    }
+
+    if (strncmp(p, "@launch", 7) == 0 && isspace((unsigned char)p[7])) {
+        const char *arg = p + 7;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        if (is_safe_title_id(arg)) {
+            snprintf(launch_title, title_len, "%s", arg);
+            *no_auto_launch = 0;
+            run_log("directive @launch %s", launch_title);
+        }
+        return;
+    }
+
+    if (strncmp(p, "@mkdir", 6) == 0 && isspace((unsigned char)p[6])) {
+        const char *arg = p + 6;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        if (is_safe_flag_path(arg)) {
+            int rc = mkdir(arg, 0777);
+            int err = (rc == 0 || errno == EEXIST) ? 0 : errno;
+            run_log("directive @mkdir %s err=%d", arg, err);
+        } else {
+            run_log("reject unsafe @mkdir %s", arg);
+        }
+        return;
+    }
+
+    if (strncmp(p, "@rmdir", 6) == 0 && isspace((unsigned char)p[6])) {
+        const char *arg = p + 6;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        if (is_safe_flag_path(arg)) {
+            int rc = rmdir(arg);
+            int err = (rc == 0 || errno == ENOENT) ? 0 : errno;
+            run_log("directive @rmdir %s err=%d", arg, err);
+        } else {
+            run_log("reject unsafe @rmdir %s", arg);
+        }
+        return;
+    }
+}
+
 static int extract_json_string(const char *json, const char *key, char *out, size_t out_len) {
     char pattern[96];
     snprintf(pattern, sizeof(pattern), "\"%s\"", key);
@@ -665,8 +753,7 @@ int main(void) {
         if (!line[0])
             continue;
         if (line[0] == '#') {
-            if (strstr(line, "@no-auto-launch") != NULL)
-                no_auto_launch = 1;
+            handle_profile_directive(line, &no_auto_launch, launch_title, sizeof(launch_title));
             continue;
         }
 

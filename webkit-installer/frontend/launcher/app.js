@@ -21,46 +21,46 @@
     {
       id: '01_vicefx_fsr4_lite.txt',
       name: 'ViceFX FSR4 Lite (sin FG)',
-      tag: 'DEFAULT',
-      desc: 'Base Orbis + ps5-vicefx (FSR4 Lite 1080p→1440p VRR, fg=0) → GTA VI',
+      tag: '120Hz · DEFAULT',
+      desc: 'Base Orbis + ViceFX FSR4 (1080p→1440p, 120Hz, fg=0, Anti-Lag) → GTA VI',
       chain: [
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'ps5-vicefx.elf', '!1000',
+        'ps5debug-NG.elf', '!500',
+        'vrr-on.elf', '!500',
+        'ps5-vicefx.elf', '!500',
         'pldmgr.elf'
       ]
     },
     {
       id: '02_vicetuner_40fps.txt',
       name: 'ViceTuner 40 FPS nativo',
-      tag: '40 FPS',
-      desc: 'Base Orbis + vicetuner (40 FPS nativo sin Frame Gen) → GTA VI',
+      tag: '120Hz · 936p',
+      desc: 'Base Orbis + ViceTuner (1664×936, 40 FPS, 120Hz LFC, fg=0) → GTA VI',
       chain: [
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'vicetuner.elf', '!1000',
+        'ps5debug-NG.elf', '!500',
+        'vrr-on.elf', '!500',
+        'vicetuner.elf', '!500',
         'pldmgr.elf'
       ]
     },
     {
       id: '03_vicefx_leonida.txt',
       name: 'ViceFX FSR4 Lite + Leonida v0.7.1',
-      tag: 'MOD MENU',
-      desc: 'Base Orbis + ps5-vicefx (sin FG) + LeonidaLoader_v0.7.1 → GTA VI',
+      tag: '120Hz · MOD MENU',
+      desc: 'Base Orbis + ViceFX FSR4 (120Hz, fg=0) + LeonidaLoader_v0.7.1 → GTA VI',
       chain: [
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
-        'ps5-vicefx.elf', '!1000',
-        'pldmgr.elf', '!1500',
+        'ps5debug-NG.elf', '!500',
+        'vrr-on.elf', '!500',
+        'ps5-vicefx.elf', '!500',
+        'pldmgr.elf', '!1000',
         'LeonidaLoader_v0.7.1.elf'
       ]
     },
@@ -73,8 +73,8 @@
         'ftpsrv.elf', '!5000',
         'kstuff.elf', '!7000',
         'OnionHEN.elf', '!3000',
-        'ps5debug-NG.elf', '!1000',
-        'vrr-on.elf', '!1000',
+        'ps5debug-NG.elf', '!500',
+        'vrr-on.elf', '!500',
         'pldmgr.elf'
       ]
     }
@@ -182,7 +182,7 @@
 
   // Controls hint bar
   var hints = el('div', 'controlsHint', loader);
-  el('span', null, hints, 'D-Pad / L1-R1: Cambiar perfil');
+  el('span', null, hints, 'Stick / D-Pad / L1-R1: Cambiar perfil');
   el('span', null, hints, 'X: Lanzar ahora');
   el('span', null, hints, 'O: Pausar / Reanudar');
   el('span', null, hints, '△: Ver / Ocultar log');
@@ -417,11 +417,19 @@
   // Runs only during interactive states ('select' / 'guard') so 0% CPU is spent
   // on rAF polling while the WebKit exploit or ELF streaming is active.
   var prevButtons = new Uint8Array(18);
+  var prevStickX = 0;
+  var prevStickY = 0;
   function buttonEdge(buttons, idx) {
     var now = (buttons[idx] && buttons[idx].pressed) ? 1 : 0;
     var edge = now && !prevButtons[idx];
     prevButtons[idx] = now;
     return edge;
+  }
+  function axisDir(val) {
+    if (typeof val !== 'number') return 0;
+    if (val < -0.6) return -1;
+    if (val > 0.6) return 1;
+    return 0;
   }
   function stopGamepad() {
     if (gamepadRafId && typeof window.cancelAnimationFrame === 'function') {
@@ -437,13 +445,23 @@
       var pad = pads && pads[0];
       if (pad && pad.buttons) {
         var b = pad.buttons;
-        var up = buttonEdge(b, 12) || buttonEdge(b, 4);    // D-Pad Up or L1
-        var down = buttonEdge(b, 13) || buttonEdge(b, 5);  // D-Pad Down or R1
-        var left = buttonEdge(b, 14);                      // D-Pad Left
-        var right = buttonEdge(b, 15);                     // D-Pad Right
-        var cross = buttonEdge(b, 0);                      // Cross
-        var circle = buttonEdge(b, 1);                     // Circle
-        var triangle = buttonEdge(b, 3);                   // Triangle
+        var ax = pad.axes || [];
+        var sx = axisDir(ax[0]);
+        var sy = axisDir(ax[1]);
+        var stickLeft = sx < 0 && prevStickX >= 0;
+        var stickRight = sx > 0 && prevStickX <= 0;
+        var stickUp = sy < 0 && prevStickY >= 0;
+        var stickDown = sy > 0 && prevStickY <= 0;
+        prevStickX = sx;
+        prevStickY = sy;
+
+        var up = buttonEdge(b, 12) || buttonEdge(b, 4) || stickUp;      // D-Pad Up, L1, Left Stick Up
+        var down = buttonEdge(b, 13) || buttonEdge(b, 5) || stickDown;  // D-Pad Down, R1, Left Stick Down
+        var left = buttonEdge(b, 14) || stickLeft;                      // D-Pad Left, Left Stick Left
+        var right = buttonEdge(b, 15) || stickRight;                    // D-Pad Right, Left Stick Right
+        var cross = buttonEdge(b, 0);                                   // Cross
+        var circle = buttonEdge(b, 1);                                  // Circle
+        var triangle = buttonEdge(b, 3);                                // Triangle
 
         if (triangle) toggleLogs();
         if (mode === 'select') {

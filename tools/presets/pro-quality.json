@@ -1,19 +1,43 @@
 {
   "name": "pro-quality",
-  "description": "PS5 Pro — Quality-focused ViceFX FSR4 + VRR preset",
+  "description": "PS5 Pro — Quality-focused ViceFX FSR4 + 120Hz VRR (NO Frame Gen, fg=0)",
   "default_profile": "01_vicefx_fsr4_lite.txt",
   "files": {
     "/data/viceFx/preset_vice_machine.json": {
       "profile": "pro-quality",
       "upscaler": "FSR4-QUALITY",
       "output_res": "3840x2160",
+      "refresh_hz": 120,
       "upscale_keep": true,
+      "framegen": "OFF (gens0)",
       "flags": [
+        "gens0",
+        "patch-120hz",
+        "patch-fps-full",
+        "codemem-on",
+        "upscaler-fsr4",
+        "upscale-keep",
         "antilag",
         "patch-qualitylock",
         "patch-weather-story",
         "patch-noblur"
       ]
     }
-  }
+  },
+  "dirs": [
+    "/data/viceFx/ps5-fg-gens0",
+    "/data/viceFx/ps5-fg-patch-120hz",
+    "/data/viceFx/ps5-fg-patch-fps-full",
+    "/data/viceFx/ps5-fg-codemem-on",
+    "/data/viceFx/ps5-fg-upscaler-fsr4",
+    "/data/viceFx/ps5-fg-upscale-keep",
+    "/data/viceFx/ps5-fg-antilag",
+    "/data/viceFx/ps5-fg-patch-qualitylock",
+    "/data/viceFx/ps5-fg-patch-weather-story",
+    "/data/viceFx/ps5-fg-patch-noblur"
+  ],
+  "remove_dirs": [
+    "/data/viceFx/ps5-fg-gens1",
+    "/data/viceFx/ps5-fg-gens2"
+  ]
 }

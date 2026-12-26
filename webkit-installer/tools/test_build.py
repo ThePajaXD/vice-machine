@@ -50,6 +50,9 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilLaunchApp")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "has_active_session_process")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@no-auto-launch")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@mkdir")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@rmdir")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@launch")
     assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/data/ps5_autoloader")
     assert_not_contains(os.path.join(ROOT, "src", "vice_runner.c"), "/tmp/")
 
@@ -71,6 +74,7 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/index.html"), "PPSA38500")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "enterWarmBootGuard")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "stopGamepad")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "axisDir")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LEONIDA")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LAUNCH_GAME")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")

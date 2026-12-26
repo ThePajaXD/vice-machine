@@ -1,4 +1,4 @@
-# Vice Machine (VMCH00001) — Profile 02: ViceTuner 40 FPS nativo (sin FG)
+# Vice Machine (VMCH00001) — Profile 02: ViceTuner 40 FPS nativo (120Hz, 936p, sin FG)
 # Full Orbis OS parity chain with ViceTuner 40 FPS native fallback.
 ftpsrv.elf
 !5000
@@ -7,9 +7,9 @@ kstuff.elf
 OnionHEN.elf
 !3000
 ps5debug-NG.elf
-!1000
+!500
 vrr-on.elf
-!1000
+!500
 vicetuner.elf
-!1000
+!500
 pldmgr.elf

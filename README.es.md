@@ -48,7 +48,7 @@ Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppC
 
 ## Estado
 
-**Beta (`v0.2.0-beta.5`)** — UI monocromática minimalista, 4 perfiles sin FG con paridad completa de Orbis OS, streaming de ELFs en chunks de 64 KiB (`~22.7 s` cadena completa de 8 payloads en FW 13.60), guardia en caliente cableada (`ACTION:LEONIDA` / `ACTION:LAUNCH_GAME`), `/data/vice_machine/last_run.log` + `vice-sync --logs`, soporte `icon0.png` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
+**Beta (`v0.2.0-beta.6`)** — UI monocromática minimalista (D-Pad + stick izquierdo), 4 perfiles 120 Hz sin FG con directivas `# @mkdir`/`# @rmdir`/`# @launch`, streaming de ELFs en chunks de 64 KiB (`~19.7 s` en frío en FW 13.60), guardia en caliente cableada, `/data/vice_machine/last_run.log` + `vice-sync --logs`, soporte `icon0.png` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 

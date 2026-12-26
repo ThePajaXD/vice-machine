@@ -26,6 +26,10 @@ class MockFtpClient:
         vice_sync.ensure_safe_remote_path(remote_dir)
         self.dirs.add(remote_dir)
 
+    def remove_dir(self, remote_dir):
+        vice_sync.ensure_safe_remote_path(remote_dir)
+        self.dirs.discard(remote_dir)
+
     def list_dir(self, remote_dir):
         prefix = remote_dir.rstrip("/") + "/"
         names = set()
@@ -149,15 +153,19 @@ def test_preset_dirs_and_smart_backup():
             "/data/vice_machine/payloads/ps5-vicefx.elf": heavy_payload,
             "/data/vice_machine/config.json": b'{"default_profile": "01_vicefx_fsr4_lite.txt"}\n',
         })
+        client.dirs.add("/data/viceFx/ps5-fg-gens1")
         summary = vice_sync.sync_to_ps5(
             client,
             backup_root=backup_root,
             preset_name="base-fsr4",
         )
         assert "/data/viceFx/ps5-fg-gens0" in client.dirs
+        assert "/data/viceFx/ps5-fg-patch-120hz" in client.dirs
         assert "/data/viceFx/ps5-fg-upscaler-fsr4" in client.dirs
         assert "/data/viceFx/ps5-fg-codemem-on" in client.dirs
+        assert "/data/viceFx/ps5-fg-gens1" not in client.dirs
         assert "/data/viceFx/ps5-fg-gens0" in summary["preset_dirs"]
+        assert "/data/viceFx/ps5-fg-gens1" in summary["preset_removed_dirs"]
         # Smart backup skips heavy payloads/ when payloads_dir is not being synced
         snap_manifest = json.loads((Path(summary["backup_dir"]) / "backup_manifest.json").read_text())
         assert "/data/vice_machine/payloads/ps5-vicefx.elf" not in snap_manifest["files"]
