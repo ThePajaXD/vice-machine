@@ -154,6 +154,7 @@ return async function (api) {
           telemetry: `Detectado: ${reason} · kstuff/OnionHEN bloqueados`,
           onLeonida: () => runAction("ACTION:LEONIDA"),
           onLaunchGame: () => runAction("ACTION:LAUNCH_GAME"),
+          onRestartGame: () => runAction("ACTION:RESTART_GAME"),
           onReturnMenu: () => {},
         });
       });

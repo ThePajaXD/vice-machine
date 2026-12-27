@@ -40,6 +40,16 @@ class MockFtpClient:
                     names.add(rest)
         return sorted(names)
 
+    def list_subdirs(self, remote_dir):
+        prefix = remote_dir.rstrip("/") + "/"
+        names = set()
+        for d in self.dirs:
+            if d.startswith(prefix):
+                rest = d[len(prefix):]
+                if "/" not in rest and rest:
+                    names.add(rest)
+        return sorted(names)
+
     def read_file(self, remote_path):
         return self.files.get(remote_path)
 
@@ -176,16 +186,63 @@ def test_preset_dirs_and_smart_backup():
 
 def test_fetch_ps5_status():
     client = MockFtpClient({
-        "/data/pldmgr/payloads/local/vice-machine-webkit/meta.json": b'{"filename": "ViceMachine_WebKit_v0.2.0-beta.8.elf"}',
-        "/data/vice_machine/last_run.log": b"[+5ms] start version=0.2.0-beta.8\n[+22000ms] summary ok=7 fail=0\n[+24000ms] launch title=PPSA38500\n",
+        "/data/pldmgr/payloads/local/vice-machine-webkit/meta.json": b'{"filename": "ViceMachine_WebKit_v0.4.0.elf"}',
+        "/data/vice_machine/last_run.log": (
+            b"[+5ms] start version=0.4.0 slot=01_vicefx_fsr4_lite.txt default=01_vicefx_fsr4_lite.txt\n"
+            b"[+10ms] session=cold\n"
+            b"[+12ms] profile=01_vicefx_fsr4_lite.txt\n"
+            b"[+30ms] webkit dismiss to home uid=0x1 rc=0x0\n"
+            b"[+17653ms] send done ps5-vicefx.elf rc=0 bytes=37575968 dt=605ms errno=0\n"
+            b"[+24800ms] launch title=PPSA38500 uid=1 init_rc=0x0 app_id=0x18\n"
+            b"[+68000ms] summary ok=7 fail=0 skip=0 aborted=0 post_aborted=0\n"
+        ),
         "/data/viceFx/ps5-fg-status.txt": b"v=1 fg=0 gens=0 base=4450 out=4450 ups=fsr4 rin=1920x1080 rout=2560x1440 gpu=2240 gb=100 dyn=off\n",
     })
+    client.dirs.update({
+        "/data/viceFx/ps5-fg-gens0",
+        "/data/viceFx/ps5-fg-upscaler-fsr4",
+        "/data/viceFx/ps5-fg-menukey-hold",
+    })
     st = vice_sync.fetch_ps5_status(client)
-    assert st["pldmgr_installer"] == "ViceMachine_WebKit_v0.2.0-beta.8.elf"
+    assert st["pldmgr_installer"] == "ViceMachine_WebKit_v0.4.0.elf"
     assert st["vicefx_live"]["fps_base"] == 44.5
     assert st["vicefx_live"]["gpu_ms"] == 22.4
     assert st["vicefx_live"]["fg"] == "0"
     assert "summary ok=7" in st["last_run"]["summary"]
+    assert st["boot_metrics"]["version"] == "0.4.0"
+    assert st["boot_metrics"]["dismiss_ms"] == 18
+    assert st["boot_metrics"]["prelaunch_ms"] == 605
+    assert st["boot_metrics"]["launch_ms"] == 24800
+    assert st["boot_metrics"]["baseline_ok"] is True
+    assert "ps5-fg-upscaler-fsr4" in st["vicefx_flags"]
+    assert st["vicefx_warnings"] == []
+
+
+def test_install_pldmgr_payload():
+    with tempfile.TemporaryDirectory() as tmp:
+        elf_path = Path(tmp) / "ViceMachine_WebKit_v0.4.0.elf"
+        elf_bytes = make_dummy_elf(b"vmch-040")
+        elf_path.write_bytes(elf_bytes)
+
+        client = MockFtpClient({
+            "/data/pldmgr/payloads/local/vice-machine-webkit/ViceMachine_WebKit_v0.3.2.elf": make_dummy_elf(b"old"),
+        })
+        res = vice_sync.install_pldmgr_payload(client, str(elf_path))
+        assert res["version"] == "v0.4.0"
+        assert res["verified_readback"] is True
+        assert client.files["/data/pldmgr/payloads/local/vice-machine-webkit/ViceMachine_WebKit_v0.4.0.elf"] == elf_bytes
+        # Previous ELF preserved for instant rollback
+        assert "/data/pldmgr/payloads/local/vice-machine-webkit/ViceMachine_WebKit_v0.3.2.elf" in client.files
+        meta = json.loads(client.files["/data/pldmgr/payloads/local/vice-machine-webkit/meta.json"].decode("utf-8"))
+        assert meta["filename"] == "ViceMachine_WebKit_v0.4.0.elf"
+
+        # Test remote tag path via mock downloader
+        def fake_dl(tag, repo):
+            data = make_dummy_elf(b"remote-040")
+            return f"ViceMachine_WebKit_{tag}.elf", tag, data, vice_sync.sha256_bytes(data)
+
+        res2 = vice_sync.install_pldmgr_payload(client, "v0.4.0", download_fn=fake_dl)
+        assert res2["filename"] == "ViceMachine_WebKit_v0.4.0.elf"
 
 
 def test_discover_ps5_host():
@@ -333,6 +390,7 @@ def main():
     test_fetch_last_run_log()
     test_preset_dirs_and_smart_backup()
     test_fetch_ps5_status()
+    test_install_pldmgr_payload()
     test_discover_ps5_host()
     test_ftp_client_strict_errors_cache_and_verify()
     test_update_pldmgr_manifest()

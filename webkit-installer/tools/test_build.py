@@ -55,6 +55,11 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "kstuff_sent")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "is_kstuff_name")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "has_vfx_v1_token")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "preflight_check_profile")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_leonida_elf")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "ACTION:RESTART_GAME")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceSystemServiceKillApp")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@leonida")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilLaunchApp")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "dismiss_webkit_to_home")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "pshomeui:navigateToHome")
@@ -94,13 +99,17 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "axisDir")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LEONIDA")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LAUNCH_GAME")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:RESTART_GAME")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:LEONIDA")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:LAUNCH_GAME")
+    assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:RESTART_GAME")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "enterWarmBootGuard")
     assert_not_contains(os.path.join(ROOT, "payloads/autoloader.js"), "/data/ps5_autoloader")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
-    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "LeonidaLoader_v0.7.1.elf")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "@leonida")
+    assert_contains(os.path.join(ROOT, "frontend/pointer/index.html"), "[[MAX_FW_PLACEHOLDER]]")
+    assert_contains(os.path.join(ROOT, "frontend/installer/installer.js"), "[[MAX_FW_PLACEHOLDER]]")
 
     # 4. Profile templates checks (FW 13.60 verified safe delays !5000 / !7000 + full Orbis OS parity)
     profiles_dir = os.path.join(REPO_ROOT, "profiles")
@@ -109,6 +118,7 @@ def main():
     assert cfg["countdown_sec"] == 2
     assert cfg["auto_launch_delay_sec"] == 0
     assert cfg["auto_launch_title"] == "PPSA38500"
+    assert cfg["leonida_elf"] == "LeonidaLoader_v0.7.1.elf"
     assert cfg["data_dir"] == "/data/vice_machine"
 
     for pname in (
@@ -123,6 +133,7 @@ def main():
         assert_contains(ppath, "ps5debug-NG.elf")
         assert_contains(ppath, "vrr-on.elf")
         assert_contains(ppath, "pldmgr.elf")
+    assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "@leonida")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "@no-auto-launch")
 
     # 5. Verify staged AppCache manifest if registry was built

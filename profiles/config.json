@@ -3,5 +3,6 @@
   "countdown_sec": 2,
   "auto_launch_title": "PPSA38500",
   "auto_launch_delay_sec": 0,
+  "leonida_elf": "LeonidaLoader_v0.7.1.elf",
   "data_dir": "/data/vice_machine"
 }

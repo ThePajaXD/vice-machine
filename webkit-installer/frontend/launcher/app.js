@@ -41,9 +41,9 @@
     },
     {
       id: '03_vicefx_leonida.txt',
-      name: 'ViceFX FSR4 Lite + Leonida v0.7.1',
+      name: 'ViceFX FSR4 Lite + Leonida',
       tag: '120Hz · MOD MENU',
-      desc: 'Base Orbis + ViceFX FSR4 (120Hz, fg=0) + LeonidaLoader_v0.7.1 → GTA VI'
+      desc: 'Base Orbis + ViceFX FSR4 (120Hz, fg=0) + @leonida (auto-detect) → GTA VI'
     },
     {
       id: '04_orbis_clean.txt',
@@ -153,9 +153,10 @@
   var guardActions = el('div', 'guardActions', guardPanel);
   var btnLeonida = el('button', 'btnLeonida', guardActions, 'Lanzar solo Leonida', 'guard-btn primary');
   var btnLaunchGame = el('button', 'btnLaunchGame', guardActions, 'Abrir GTA VI (' + GAME_TITLE_ID + ')', 'guard-btn');
+  var btnRestartGame = el('button', 'btnRestartGame', guardActions, 'Reiniciar GTA VI', 'guard-btn');
   var btnReturnMenu = el('button', 'btnReturnMenu', guardActions, 'Volver al menú / Logs', 'guard-btn');
-  [btnLeonida, btnLaunchGame, btnReturnMenu].forEach(function (b) { b.type = 'button'; });
-  var guardButtons = [btnLeonida, btnLaunchGame, btnReturnMenu];
+  [btnLeonida, btnLaunchGame, btnRestartGame, btnReturnMenu].forEach(function (b) { b.type = 'button'; });
+  var guardButtons = [btnLeonida, btnLaunchGame, btnRestartGame, btnReturnMenu];
   var guardIdx = 0;
 
   // Progress bar
@@ -343,6 +344,7 @@
     guardCallbacks = {
       onLeonida: incoming.onLeonida || prevCallbacks.onLeonida,
       onLaunchGame: incoming.onLaunchGame || prevCallbacks.onLaunchGame,
+      onRestartGame: incoming.onRestartGame || prevCallbacks.onRestartGame,
       onReturnMenu: incoming.onReturnMenu || prevCallbacks.onReturnMenu
     };
     if (incoming.message) guardText.textContent = incoming.message;
@@ -373,10 +375,10 @@
     if (idx === 0) {
       if (btnLeonida.disabled) return;
       btnLeonida.disabled = true;
-      update(85, 'Inyectando solo LeonidaLoader_v0.7.1.elf desde ' + DATA_DIR + '/payloads/…', 'running');
+      update(85, 'Inyectando Leonida desde ' + DATA_DIR + '/payloads/…', 'running');
       if (typeof guardCallbacks.onLeonida === 'function') {
-        Promise.resolve(guardCallbacks.onLeonida(DATA_DIR + '/payloads/LeonidaLoader_v0.7.1.elf')).then(function () {
-          update(100, 'Leonida v0.7.1 lanzado.', 'done');
+        Promise.resolve(guardCallbacks.onLeonida()).then(function () {
+          update(100, 'Leonida lanzado.', 'done');
         }, function (err) {
           btnLeonida.disabled = false;
           update(85, 'Error lanzando Leonida: ' + (err && err.message ? err.message : err), 'error');
@@ -403,6 +405,23 @@
         try { window.location.href = 'psgm:play?titleid=' + encodeURIComponent(GAME_TITLE_ID); } catch (e) { }
       }
     } else if (idx === 2) {
+      if (btnRestartGame.disabled) return;
+      btnRestartGame.disabled = true;
+      update(90, 'Reiniciando GTA VI (' + GAME_TITLE_ID + ')…', 'running');
+      if (typeof guardCallbacks.onRestartGame === 'function') {
+        Promise.resolve(guardCallbacks.onRestartGame(GAME_TITLE_ID)).then(function () {
+          update(100, 'GTA VI (' + GAME_TITLE_ID + ') reiniciado.', 'done');
+        }, function (err) {
+          btnRestartGame.disabled = false;
+          update(90, 'Error reiniciando GTA VI: ' + (err && err.message ? err.message : err), 'error');
+        });
+      } else if (dispatchSlotAction('ACTION:RESTART_GAME')) {
+        update(95, 'Enviando ACTION:RESTART_GAME a vice_runner.elf (:9021)…', 'running');
+      } else {
+        btnRestartGame.disabled = false;
+        update(100, 'Reabre Vice Machine para reiniciar GTA VI.', 'warn');
+      }
+    } else if (idx === 3) {
       toggleLogs();
       if (typeof guardCallbacks.onReturnMenu === 'function') {
         guardCallbacks.onReturnMenu();
@@ -412,7 +431,8 @@
 
   btnLeonida.onclick = function () { guardIdx = 0; renderGuardFocus(); runGuardAction(0); };
   btnLaunchGame.onclick = function () { guardIdx = 1; renderGuardFocus(); runGuardAction(1); };
-  btnReturnMenu.onclick = function () { guardIdx = 2; renderGuardFocus(); runGuardAction(2); };
+  btnRestartGame.onclick = function () { guardIdx = 2; renderGuardFocus(); runGuardAction(2); };
+  btnReturnMenu.onclick = function () { guardIdx = 3; renderGuardFocus(); runGuardAction(3); };
 
   // Keyboard support (for desktop testing + USB keyboard on PS5)
   window.addEventListener('keydown', function (ev) {

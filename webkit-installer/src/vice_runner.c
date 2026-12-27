@@ -13,6 +13,7 @@
 
 #include <arpa/inet.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -90,6 +91,8 @@ extern int sceUserServiceGetInitialUser(int *);
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilTerminate(void);
 extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
+extern int sceSystemServiceGetAppIdOfRunningBigApp(void);
+extern int sceSystemServiceKillApp(int app_id, int how, int reason, int core_dump);
 
 static uint64_t mono_ms(void) {
     struct timespec ts;
@@ -169,6 +172,87 @@ static int is_kstuff_name(const char *name) {
     }
     char next = name[6];
     return next == '.' || next == '-' || next == '_';
+}
+
+static int is_critical_elf(const char *name) {
+    return str_ieq(name, "ftpsrv.elf") || is_kstuff_name(name) || str_ieq(name, "OnionHEN.elf");
+}
+
+static int is_leonida_loader_name(const char *name) {
+    if (!name)
+        return 0;
+    size_t len = strlen(name);
+    if (len < 17) /* LeonidaLoader.elf */
+        return 0;
+    if (!str_ieq(name + len - 4, ".elf"))
+        return 0;
+    const char *prefix = "leonidaloader";
+    for (size_t i = 0; i < 13; i++) {
+        if (tolower((unsigned char)name[i]) != prefix[i])
+            return 0;
+    }
+    return 1;
+}
+
+static int validate_elf_header_file(const char *filepath) {
+    FILE *f = fopen(filepath, "rb");
+    if (!f)
+        return -1;
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0 || st.st_size < 64 || (unsigned long)st.st_size > VMCH_MAX_ELF_SIZE) {
+        fclose(f);
+        return -2;
+    }
+    uint8_t magic[7];
+    size_t n = fread(magic, 1, sizeof(magic), f);
+    fclose(f);
+    if (n != sizeof(magic) ||
+        magic[0] != 0x7f || magic[1] != 'E' || magic[2] != 'L' || magic[3] != 'F' ||
+        magic[4] != 2 || magic[5] != 1 || magic[6] != 1) {
+        return -2;
+    }
+    return 0;
+}
+
+static int is_safe_filename(const char *name);
+
+/* Resolve Leonida loader ELF: prefer config.json 'leonida_elf', then auto-detect
+ * newest LeonidaLoader*.elf in /data/vice_machine/payloads/. */
+static int resolve_leonida_elf(const char *configured, char *out_name, size_t out_len) {
+    char path[320];
+    if (configured && configured[0] && is_safe_filename(configured)) {
+        snprintf(path, sizeof(path), "%s/payloads/%s", VMCH_DATA_DIR, configured);
+        if (validate_elf_header_file(path) == 0) {
+            snprintf(out_name, out_len, "%s", configured);
+            return 1;
+        }
+    }
+
+    char dir_path[256];
+    snprintf(dir_path, sizeof(dir_path), "%s/payloads", VMCH_DATA_DIR);
+    DIR *dp = opendir(dir_path);
+    if (!dp)
+        return 0;
+
+    char best[128] = {0};
+    struct dirent *ent;
+    while ((ent = readdir(dp)) != NULL) {
+        const char *name = ent->d_name;
+        if (!is_safe_filename(name) || !is_leonida_loader_name(name))
+            continue;
+        snprintf(path, sizeof(path), "%s/%s", dir_path, name);
+        if (validate_elf_header_file(path) != 0)
+            continue;
+        if (!best[0] || strcmp(name, best) > 0) {
+            snprintf(best, sizeof(best), "%s", name);
+        }
+    }
+    closedir(dp);
+
+    if (!best[0])
+        return 0;
+    snprintf(out_name, out_len, "%s", best);
+    return 1;
 }
 
 static int connect_loopback_timeout(uint16_t port, int timeout_ms, int *out_errno) {
@@ -442,9 +526,11 @@ static int extract_json_int(const char *json, const char *key, int fallback) {
 
 static void load_config(char *default_profile, size_t prof_len,
                         char *launch_title, size_t title_len,
+                        char *leonida_elf, size_t leonida_len,
                         int *launch_delay_sec) {
     snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
     snprintf(launch_title, title_len, "PPSA38500");
+    snprintf(leonida_elf, leonida_len, "LeonidaLoader_v0.7.1.elf");
     *launch_delay_sec = 0;
 
     char cfg_path[256];
@@ -464,6 +550,9 @@ static void load_config(char *default_profile, size_t prof_len,
     }
     if (extract_json_string(buf, "auto_launch_title", tmp, sizeof(tmp)) && is_safe_title_id(tmp)) {
         snprintf(launch_title, title_len, "%s", tmp);
+    }
+    if (extract_json_string(buf, "leonida_elf", tmp, sizeof(tmp)) && is_safe_filename(tmp)) {
+        snprintf(leonida_elf, leonida_len, "%s", tmp);
     }
     int delay = extract_json_int(buf, "auto_launch_delay_sec", *launch_delay_sec);
     if (delay >= 0 && delay <= 30) {
@@ -819,42 +908,137 @@ static void read_slot_value(char *out, size_t out_len) {
     }
 }
 
+static int is_leonida_directive(const char *line) {
+    if (!line || line[0] != '#')
+        return 0;
+    const char *p = line + 1;
+    while (*p && isspace((unsigned char)*p))
+        p++;
+    return strncmp(p, "@leonida", 8) == 0 &&
+           (p[8] == '\0' || isspace((unsigned char)p[8]));
+}
+
+/* Pre-flight ELF validation before injecting ftpsrv/kstuff:
+ * aborts immediately if any critical ELF (ftpsrv, kstuff*, OnionHEN) is missing
+ * or corrupt; warns on missing optional ELFs so the chain can skip them cleanly. */
+static int preflight_check_profile(const char *profile_path, const char *configured_leonida,
+                                   char *bad_crit_out, size_t bad_crit_len,
+                                   int *out_missing_opt) {
+    if (bad_crit_out && bad_crit_len > 0) bad_crit_out[0] = '\0';
+    if (out_missing_opt) *out_missing_opt = 0;
+
+    FILE *pf = fopen(profile_path, "r");
+    if (!pf)
+        return -1;
+
+    char line[256];
+    char elf_path[320];
+    while (fgets(line, sizeof(line), pf) != NULL) {
+        trim_line(line);
+        if (!line[0] || line[0] == '!')
+            continue;
+        if (is_leonida_directive(line)) {
+            char resolved[128];
+            if (!resolve_leonida_elf(configured_leonida, resolved, sizeof(resolved))) {
+                run_log_fast("preflight warn missing=@leonida");
+                if (out_missing_opt) (*out_missing_opt)++;
+            }
+            continue;
+        }
+        if (line[0] == '#')
+            continue;
+        if (!is_safe_filename(line))
+            continue;
+
+        snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, line);
+        int rc = validate_elf_header_file(elf_path);
+        if (rc != 0) {
+            if (is_critical_elf(line)) {
+                run_log("preflight abort critical=%s rc=%d", line, rc);
+                if (bad_crit_out && bad_crit_len > 0) {
+                    snprintf(bad_crit_out, bad_crit_len, "%s", line);
+                }
+                fclose(pf);
+                return -2;
+            }
+            run_log_fast("preflight warn optional=%s rc=%d", line, rc);
+            if (out_missing_opt) (*out_missing_opt)++;
+        }
+    }
+
+    fclose(pf);
+    run_log("preflight ok missing_opt=%d", out_missing_opt ? *out_missing_opt : 0);
+    return 0;
+}
+
 int main(void) {
     run_log_open();
 
     char default_profile[128];
     char launch_title[64];
+    char leonida_elf[128];
     int launch_delay_sec = 2;
     load_config(default_profile, sizeof(default_profile),
                 launch_title, sizeof(launch_title),
+                leonida_elf, sizeof(leonida_elf),
                 &launch_delay_sec);
 
     char slot_val[96];
     read_slot_value(slot_val, sizeof(slot_val));
-    run_log("start version=%s slot=%s default=%s title=%s delay=%ds",
-            VMCH_VERSION, slot_val, default_profile, launch_title, launch_delay_sec);
+    run_log("start version=%s slot=%s default=%s title=%s leonida=%s delay=%ds",
+            VMCH_VERSION, slot_val, default_profile, launch_title, leonida_elf, launch_delay_sec);
 
     /* Fast path: on-demand warm-boot actions skip warm-session probe. */
     if (strcmp(slot_val, "ACTION:LEONIDA") == 0) {
-        char path[256];
+        char resolved[128];
+        if (!resolve_leonida_elf(leonida_elf, resolved, sizeof(resolved))) {
+            run_log("action=LEONIDA missing in %s/payloads/", VMCH_DATA_DIR);
+            vmch_notify("Vice Machine: LeonidaLoader*.elf no encontrado en %s/payloads/", VMCH_DATA_DIR);
+            run_log_close();
+            return 1;
+        }
+        char path[320];
         size_t sent = 0;
         int err = 0;
-        snprintf(path, sizeof(path), "%s/payloads/LeonidaLoader_v0.7.1.elf", VMCH_DATA_DIR);
+        snprintf(path, sizeof(path), "%s/payloads/%s", VMCH_DATA_DIR, resolved);
         int rc = send_elf_file(path, 2, &sent, &err);
-        run_log("action=LEONIDA rc=%d bytes=%zu errno=%d", rc, sent, err);
+        run_log("action=LEONIDA elf=%s rc=%d bytes=%zu errno=%d", resolved, rc, sent, err);
         if (rc == 0) {
-            vmch_notify("Vice Machine: Leonida v0.7.1 lanzado");
+            vmch_notify("Vice Machine: %s lanzado", resolved);
             dismiss_webkit_to_home();
             run_log_close();
             return 0;
         }
-        vmch_notify("Vice Machine: error Leonida (rc=%d) en %s/payloads/", rc, VMCH_DATA_DIR);
+        vmch_notify("Vice Machine: error lanzando %s (rc=%d)", resolved, rc);
         run_log_close();
         return 1;
     }
 
     if (strcmp(slot_val, "ACTION:LAUNCH_GAME") == 0) {
         dismiss_webkit_to_home();
+        launch_title_uri(launch_title);
+        run_log_close();
+        return 0;
+    }
+
+    if (strcmp(slot_val, "ACTION:RESTART_GAME") == 0) {
+        dismiss_webkit_to_home();
+        int running_id = sceSystemServiceGetAppIdOfRunningBigApp();
+        run_log("action=RESTART_GAME title=%s running_app_id=0x%08x",
+                launch_title, (uint32_t)running_id);
+        if (running_id > 0) {
+            int krc = sceSystemServiceKillApp(running_id, -1, 0, 0);
+            run_log("restart_game kill app_id=0x%08x rc=0x%08x",
+                    (uint32_t)running_id, (uint32_t)krc);
+            vmch_notify("Vice Machine: reiniciando %s...", launch_title);
+            uint64_t deadline = mono_ms() + 6000ULL;
+            while (mono_ms() < deadline) {
+                if (sceSystemServiceGetAppIdOfRunningBigApp() <= 0)
+                    break;
+                usleep(250000);
+            }
+            usleep(1000000);
+        }
         launch_title_uri(launch_title);
         run_log_close();
         return 0;
@@ -884,9 +1068,33 @@ int main(void) {
         run_log_close();
         return 1;
     }
+    fclose(pf);
+
+    /* Pre-flight validation before running any ELF in the chain */
+    char bad_crit[128] = {0};
+    int missing_opt = 0;
+    if (preflight_check_profile(profile_path, leonida_elf,
+                                bad_crit, sizeof(bad_crit), &missing_opt) != 0) {
+        vmch_notify("Vice Machine: falta/corrupto %s\nRevisa %s/payloads/", bad_crit, VMCH_DATA_DIR);
+        dismiss_webkit_to_home();
+        run_log_close();
+        return 1;
+    }
+
+    pf = fopen(profile_path, "r");
+    if (!pf) {
+        run_log("error reopen profile failed: %s errno=%d", profile_path, errno);
+        run_log_close();
+        return 1;
+    }
 
     run_log("profile=%s", profile_name);
-    vmch_notify("Vice Machine Beta: ejecutando %s", profile_name);
+    if (missing_opt > 0) {
+        vmch_notify("Vice Machine: ejecutando %s (%d opcional(es) omitido(s))",
+                    profile_name, missing_opt);
+    } else {
+        vmch_notify("Vice Machine: ejecutando %s", profile_name);
+    }
     /* WebKit handoff is complete; close browser immediately so it stays open
      * only for the profile selector while payloads run natively in background. */
     dismiss_webkit_to_home();
@@ -894,6 +1102,7 @@ int main(void) {
     char line[256];
     int ok_count = 0;
     int fail_count = 0;
+    int skip_count = 0;
     int no_auto_launch = 0;
     int launched_early = 0;
     int post_aborted = 0;
@@ -903,48 +1112,71 @@ int main(void) {
         trim_line(line);
         if (!line[0])
             continue;
-        if (line[0] == '#') {
+
+        char resolved_elf[128];
+        const char *target_elf = line;
+        if (is_leonida_directive(line)) {
+            if (!resolve_leonida_elf(leonida_elf, resolved_elf, sizeof(resolved_elf))) {
+                run_log_fast("skip optional missing @leonida");
+                skip_count++;
+                continue;
+            }
+            target_elf = resolved_elf;
+        } else if (line[0] == '#') {
             handle_profile_directive(line, &no_auto_launch, &launched_early,
                                      &post_aborted, launch_title, sizeof(launch_title));
             if (post_aborted)
                 break;
             continue;
-        }
-
-        if (line[0] == '!') {
+        } else if (line[0] == '!') {
             int ms = atoi(line + 1);
             if (ms > 0 && ms <= 60000) {
                 run_log_fast("delay %dms", ms);
                 usleep((useconds_t)ms * 1000u);
             }
             continue;
-        }
-
-        if (!is_safe_filename(line))
+        } else if (!is_safe_filename(line)) {
             continue;
+        }
 
         /* Prevent duplicate kstuff*.elf inside a single profile without blocking
          * subsequent daemons (OnionHEN.elf, ps5debug-NG.elf, pldmgr.elf). */
-        int is_kstuff = is_kstuff_name(line);
+        int is_kstuff = is_kstuff_name(target_elf);
         if (kstuff_sent && is_kstuff) {
-            run_log("skip duplicate %s", line);
+            run_log("skip duplicate %s", target_elf);
             continue;
         }
 
         char elf_path[320];
-        snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, line);
+        snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, target_elf);
 
-        int is_onion = str_ieq(line, "OnionHEN.elf");
+        int is_crit = is_critical_elf(target_elf);
+        if (!is_crit && validate_elf_header_file(elf_path) != 0) {
+            run_log_fast("skip optional invalid/missing %s", target_elf);
+            skip_count++;
+            continue;
+        }
+
+        int is_onion = str_ieq(target_elf, "OnionHEN.elf");
         int retries = is_onion ? 3 : 2;
 
-        run_log("send start %s (retries=%d)", line, retries);
+        if (is_crit) {
+            run_log("send start %s (retries=%d)", target_elf, retries);
+        } else {
+            run_log_fast("send start %s (retries=%d)", target_elf, retries);
+        }
         uint64_t t0 = mono_ms();
         size_t sent_bytes = 0;
         int send_errno = 0;
         int rc = send_elf_file(elf_path, retries, &sent_bytes, &send_errno);
         uint64_t dt = mono_ms() - t0;
-        run_log("send done %s rc=%d bytes=%zu dt=%llums errno=%d",
-                line, rc, sent_bytes, (unsigned long long)dt, send_errno);
+        if (is_crit || rc != 0) {
+            run_log("send done %s rc=%d bytes=%zu dt=%llums errno=%d",
+                    target_elf, rc, sent_bytes, (unsigned long long)dt, send_errno);
+        } else {
+            run_log_fast("send done %s rc=%d bytes=%zu dt=%llums errno=%d",
+                         target_elf, rc, sent_bytes, (unsigned long long)dt, send_errno);
+        }
 
         if (rc == 0) {
             ok_count++;
@@ -954,8 +1186,8 @@ int main(void) {
         } else {
             fail_count++;
             if (is_kstuff) {
-                run_log("abort chain: %s failed (rc=%d)", line, rc);
-                vmch_notify("Vice Machine: fallo %s (rc=%d) — cadena detenida", line, rc);
+                run_log("abort chain: %s failed (rc=%d)", target_elf, rc);
+                vmch_notify("Vice Machine: fallo %s (rc=%d) — cadena detenida", target_elf, rc);
                 aborted = 1;
                 break;
             }
@@ -966,8 +1198,8 @@ int main(void) {
     }
     fclose(pf);
 
-    run_log("summary ok=%d fail=%d aborted=%d post_aborted=%d no_auto_launch=%d",
-            ok_count, fail_count, aborted, post_aborted, no_auto_launch);
+    run_log("summary ok=%d fail=%d skip=%d aborted=%d post_aborted=%d no_auto_launch=%d",
+            ok_count, fail_count, skip_count, aborted, post_aborted, no_auto_launch);
 
     if (!aborted) {
         if (fail_count == 0 && !post_aborted) {

@@ -63,7 +63,7 @@ jobs:
           SDK_DIR="/opt/ps5-payload-sdk"
           if [ ! -x "$SDK_DIR/bin/prospero-clang" ]; then
             SDK_URL="https://github.com/ps5-payload-dev/sdk/releases/download/${PS5_SDK_TAG}/ps5-payload-sdk.zip"
-            curl -fsSL -o "$RUNNER_TEMP/ps5-payload-sdk.zip" "$SDK_URL"
+            curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$RUNNER_TEMP/ps5-payload-sdk.zip" "$SDK_URL"
             echo "${PS5_SDK_SHA256}  $RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum -c -
             unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d /opt
             rm -f "$RUNNER_TEMP/ps5-payload-sdk.zip"

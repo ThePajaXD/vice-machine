@@ -2,6 +2,14 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.4.0] — 2026-12-27
+### Stability, Warm-Boot & DX
+- **Native Pre-flight ELF Validation & `fsync` Batching (`vice_runner.c`):** Validates profile ELFs before launching `ftpsrv`/`kstuff` — aborts immediately if a critical ELF (`ftpsrv.elf`, `kstuff*.elf`, `OnionHEN.elf`) is missing or corrupt, and gracefully skips missing optional ELFs while keeping `fsync()` reserved for critical checkpoints (~70% fewer synchronous SSD flushes on boot).
+- **Warm-Boot Guard `ACTION:RESTART_GAME`:** Dedicated **"Reiniciar GTA VI"** button in the Warm-Boot Guard menu (`app.js` / `autoloader.js` / `vice_runner.c`) that cleanly closes any running BigApp via `sceSystemServiceGetAppIdOfRunningBigApp()` + `sceSystemServiceKillApp()`, waits for clean exit, and relaunches `PPSA38500` without touching `kstuff`/`OnionHEN`.
+- **Dynamic Leonida Resolution (`# @leonida`):** Configurable `"leonida_elf"` in `config.json` with automatic fallback to the newest `LeonidaLoader*.elf` in `/data/vice_machine/payloads/` (used by both profile `03` and `ACTION:LEONIDA`; zero hardcoded filenames in C/JS).
+- **Unified Firmware Cap Placeholder:** `[[MAX_FW_PLACEHOLDER]]` sourced directly from `VMCH_MAX_CACHE_FW` in `vicemachine.h` into `pointer/index.html` and `installer/installer.js`.
+- **`vice-sync --install-pldmgr` & Enriched `--status`:** 1-command PS5 Payload Manager deployment (GitHub release or local `.elf`, mandatory SHA-256 read-back verification, previous `.elf` preserved for rollback) plus live `vicefx_flags`, conflict warnings, and parsed `boot_metrics` vs baseline.
+
 ## [0.3.2] — 2026-12-27
 ### Stability & Optimization
 - **Cold-boot WebKit OOM mitigation:** `autoloader.js` now loads and runs `relapse.js` first, frees the exploit string, and only then fetches `autoload.js` and `vice-runner.elf`; `app.js` exposes `patchRunnerSlot` directly (no extra `Response` copy), lowers DualSense polling from `rAF` 60/120 Hz to 20 Hz `setInterval`, trims `MutationObserver`, and `gen_icons.py`/`Makefile` bundle a true `128×128` `brand-icon.png` (~16× less RGBA RAM).

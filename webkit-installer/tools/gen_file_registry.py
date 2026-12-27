@@ -2,6 +2,7 @@
 """Generate C file registry + cache.appcache manifest for Vice Machine (VMCH00001)."""
 
 import os
+import re
 import sys
 import zlib
 
@@ -25,6 +26,23 @@ CONTENT_TYPES = {
 VERSION_PLACEHOLDER = b"[[VERSION_PLACEHOLDER]]"
 BUILD_TIME_PLACEHOLDER = b"[[BUILD_TIME_PLACEHOLDER]]"
 APP_DIR_PLACEHOLDER = b"[[APP_DIR_PLACEHOLDER]]"
+MAX_FW_PLACEHOLDER = b"[[MAX_FW_PLACEHOLDER]]"
+
+
+def read_max_fw():
+    hdr = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "include",
+        "vicemachine.h",
+    )
+    try:
+        text = open(hdr, "r", encoding="utf-8").read()
+        m = re.search(r"#define\s+VMCH_MAX_CACHE_FW\s+([0-9]+\.[0-9]+)", text)
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    return "13.60"
 
 
 def detect_content_type(path):
@@ -45,10 +63,12 @@ def get_version_info_with_handoff(dist_dir):
     return info
 
 
-def apply_version_placeholder(path, data, version, build_time, versioned_paths):
+def apply_version_placeholder(path, data, version, build_time, versioned_paths, max_fw):
     if path.endswith(".html") or path in versioned_paths:
         data = data.replace(VERSION_PLACEHOLDER, version.encode("utf-8"))
         data = data.replace(BUILD_TIME_PLACEHOLDER, build_time.encode("utf-8"))
+    if path.endswith((".html", ".js")):
+        data = data.replace(MAX_FW_PLACEHOLDER, max_fw.encode("utf-8"))
     return data
 
 
@@ -126,6 +146,7 @@ def main():
 
     version_info = get_version_info_with_handoff(dist_dir)
     version = version_info["full"]
+    max_fw = read_max_fw()
     app_dir = f"/app/{version}"
     pointer_path = "/app/index.html"
     marker_path = app_dir + "/__complete__"
@@ -183,7 +204,7 @@ def main():
             with open(full, "rb") as f:
                 data = f.read()
             data = apply_version_placeholder(path, data, version,
-                                             version_info["build_time"], versioned_paths)
+                                             version_info["build_time"], versioned_paths, max_fw)
             data = apply_pointer_placeholder(path, data, version)
             stored, compressed = compress_entry(data)
             emit_c_array(out, f"file_{i}", stored)

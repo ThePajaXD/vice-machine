@@ -21,8 +21,10 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import sys
+import urllib.request
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILES_DIR = REPO_ROOT / "profiles"
@@ -31,6 +33,8 @@ DEFAULT_BACKUP_ROOT = Path.home() / ".vice-machine" / "backups"
 DEFAULT_LAST_HOST_FILE = Path.home() / ".vice-machine" / "last_host"
 
 REMOTE_BASE = "/data/vice_machine"
+REMOTE_PLDMGR_DIR = "/data/pldmgr/payloads/local/vice-machine-webkit"
+GITHUB_REPO = "ThePajaXD/vice-machine"
 FORBIDDEN_PREFIXES = ("/data/ps5_autoloader",)
 ELF_MAGIC = b"\x7fELF\x02\x01\x01"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -309,6 +313,27 @@ class FtpClient:
         result = sorted(set(result))
         self._dir_cache[cache_key] = result
         return list(result)
+
+    def list_subdirs(self, remote_dir: str) -> list:
+        """List direct subdirectories in remote_dir using FTP LIST."""
+        lines = []
+        try:
+            self.ftp.retrlines(f"LIST {remote_dir}", lines.append)
+        except ftplib.error_perm as exc:
+            if _is_not_found_ftp_error(exc):
+                return []
+            raise
+
+        result = []
+        for line in lines:
+            parts = line.split(None, 8)
+            if len(parts) < 9:
+                continue
+            perms, name = parts[0], parts[8].strip()
+            if name in ("", ".", "..") or not perms.startswith("d"):
+                continue
+            result.append(name)
+        return sorted(set(result))
 
     def read_file(self, remote_path: str):
         buf = io.BytesIO()
@@ -645,7 +670,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--logs", action="store_true",
                    help="Read and print /data/vice_machine/last_run.log from PS5 via FTP")
     p.add_argument("--status", action="store_true",
-                   help="Show live ViceFX telemetry, last_run.log summary & installed pldmgr version")
+                   help="Show live ViceFX telemetry, active flags, boot metrics & installed pldmgr version")
+    p.add_argument("--install-pldmgr", nargs="?", const="latest", metavar="TAG_OR_PATH",
+                   help="Download (latest or vX.Y.Z) or upload local .elf into PS5 pldmgr with SHA-256 read-back verify")
     p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
     p.add_argument("--dry-run", action="store_true", help="Validate and print plan without writing to PS5")
     return p
@@ -658,13 +685,174 @@ def fetch_last_run_log(client) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def parse_boot_metrics(log_text: str) -> dict:
+    """Extract timing & health metrics from /data/vice_machine/last_run.log."""
+    metrics = {
+        "version": None,
+        "profile": None,
+        "session": None,
+        "dismiss_ms": None,
+        "prelaunch_ms": 0,
+        "launch_ms": None,
+        "ok": None,
+        "fail": None,
+        "skip": 0,
+        "retries": 0,
+    }
+    ts_re = re.compile(r"^\[\+(\d+)ms\]\s+(.*)$")
+    profile_ts = None
+    launched = False
+
+    for raw in log_text.splitlines():
+        m = ts_re.match(raw.strip())
+        if not m:
+            continue
+        ts = int(m.group(1))
+        body = m.group(2)
+
+        if body.startswith("start "):
+            vm = re.search(r"\bversion=(\S+)", body)
+            if vm:
+                metrics["version"] = vm.group(1)
+        elif body.startswith("session="):
+            metrics["session"] = body.split("=", 1)[1].strip()
+        elif body.startswith("profile="):
+            metrics["profile"] = body.split("=", 1)[1].strip()
+            profile_ts = ts
+        elif body.startswith("webkit dismiss to home"):
+            metrics["dismiss_ms"] = ts - profile_ts if profile_ts is not None else ts
+        elif body.startswith("retry "):
+            metrics["retries"] += 1
+        elif body.startswith("send done ") and not launched:
+            dm = re.search(r"\bdt=(\d+)ms", body)
+            if dm:
+                metrics["prelaunch_ms"] += int(dm.group(1))
+        elif body.startswith("launch title="):
+            launched = True
+            if metrics["launch_ms"] is None:
+                metrics["launch_ms"] = ts
+        elif body.startswith("summary "):
+            for key in ("ok", "fail", "skip"):
+                km = re.search(rf"\b{key}=(\d+)", body)
+                if km:
+                    metrics[key] = int(km.group(1))
+
+    metrics["baseline_ok"] = (
+        metrics["fail"] == 0
+        and metrics["retries"] == 0
+        and (metrics["dismiss_ms"] is None or metrics["dismiss_ms"] <= 50)
+        and (metrics["prelaunch_ms"] <= 2500)
+        and (metrics["launch_ms"] is None or metrics["launch_ms"] <= 28000)
+    )
+    return metrics
+
+
+def _github_fetch(url: str) -> bytes:
+    headers = {"User-Agent": "vice-sync"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token and "github.com" in url:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return resp.read()
+
+
+def download_release_elf(tag: str = "latest", repo: str = GITHUB_REPO) -> tuple:
+    """Download ViceMachine_WebKit_<tag>.elf from GitHub Releases and verify SHA-256."""
+    api = (
+        f"https://api.github.com/repos/{repo}/releases/latest"
+        if tag == "latest"
+        else f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+    )
+    release = json.loads(_github_fetch(api).decode("utf-8"))
+    resolved_tag = release["tag_name"]
+    expected_name = f"ViceMachine_WebKit_{resolved_tag}.elf"
+    assets = {a["name"]: a for a in release.get("assets", [])}
+    asset = assets.get(expected_name) or assets.get("ViceMachine_WebKit.elf")
+    if not asset:
+        raise FileNotFoundError(f"Release {resolved_tag} missing {expected_name}")
+
+    elf_bytes = _github_fetch(asset["browser_download_url"])
+    validate_elf_bytes(expected_name, elf_bytes)
+    actual_sha = sha256_bytes(elf_bytes)
+
+    expected_sha = None
+    digest = asset.get("digest") or ""
+    if digest.startswith("sha256:"):
+        expected_sha = digest.split(":", 1)[1].lower()
+    elif "SHA256SUMS.txt" in assets:
+        sums = _github_fetch(assets["SHA256SUMS.txt"]["browser_download_url"]).decode("utf-8", errors="replace")
+        for line in sums.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and Path(parts[-1].lstrip("*")).name == asset["name"]:
+                expected_sha = parts[0].lower()
+                break
+    if expected_sha and actual_sha != expected_sha:
+        raise ValueError(f"SHA-256 mismatch for {expected_name}: {actual_sha} != {expected_sha}")
+
+    return expected_name, resolved_tag, elf_bytes, actual_sha
+
+
+def install_pldmgr_payload(
+    client,
+    source: str = "latest",
+    repo: str = GITHUB_REPO,
+    dry_run: bool = False,
+    download_fn=None,
+) -> dict:
+    """Upload ViceMachine_WebKit ELF to PS5 pldmgr local slot with SHA-256 read-back verify."""
+    src_path = Path(source)
+    if src_path.is_file():
+        filename = src_path.name
+        elf_bytes = src_path.read_bytes()
+        validate_elf_bytes(filename, elf_bytes)
+        digest = sha256_bytes(elf_bytes)
+        m = re.search(r"(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", filename)
+        tag = m.group(1) if m else "local"
+        origin = "local"
+    else:
+        dl = download_fn or download_release_elf
+        filename, tag, elf_bytes, digest = dl(source, repo)
+        origin = "github"
+
+    remote_elf = f"{REMOTE_PLDMGR_DIR}/{filename}"
+    remote_meta = f"{REMOTE_PLDMGR_DIR}/meta.json"
+    meta = {
+        "schema": 2,
+        "kind": "local",
+        "filename": filename,
+        "installed_at": datetime.datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "origin": origin,
+        "origin_detail": f"{repo} VMCH00001 {tag} (installed via vice-sync --install-pldmgr)",
+    }
+    meta_bytes = (json.dumps(meta, indent=2) + "\n").encode("utf-8")
+
+    if not dry_run:
+        client.ensure_dir(REMOTE_PLDMGR_DIR)
+        client.write_file(remote_elf, elf_bytes, verify_sha256=True)
+        client.write_file(remote_meta, meta_bytes)
+
+    return {
+        "dry_run": dry_run,
+        "version": tag,
+        "filename": filename,
+        "remote_path": remote_elf,
+        "size": len(elf_bytes),
+        "sha256": digest,
+        "verified_readback": not dry_run,
+    }
+
+
 def fetch_ps5_status(client) -> dict:
     status = {
         "pldmgr_installer": None,
         "last_run": None,
+        "boot_metrics": None,
+        "vicefx_flags": [],
+        "vicefx_warnings": [],
         "vicefx_live": None,
     }
-    meta_raw = client.read_file("/data/pldmgr/payloads/local/vice-machine-webkit/meta.json")
+    meta_raw = client.read_file(f"{REMOTE_PLDMGR_DIR}/meta.json")
     if meta_raw:
         try:
             meta = json.loads(meta_raw.decode("utf-8", errors="replace"))
@@ -674,7 +862,8 @@ def fetch_ps5_status(client) -> dict:
 
     log_raw = client.read_file(f"{REMOTE_BASE}/last_run.log")
     if log_raw:
-        lines = [ln.strip() for ln in log_raw.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+        log_text = log_raw.decode("utf-8", errors="replace")
+        lines = [ln.strip() for ln in log_text.splitlines() if ln.strip()]
         summary = {}
         for ln in lines:
             if "] start " in ln:
@@ -685,6 +874,29 @@ def fetch_ps5_status(client) -> dict:
                 summary["final"] = ln
         if summary:
             status["last_run"] = summary
+        status["boot_metrics"] = parse_boot_metrics(log_text)
+
+    subdirs = []
+    if hasattr(client, "list_subdirs"):
+        try:
+            subdirs = client.list_subdirs("/data/viceFx")
+        except Exception:
+            subdirs = []
+    flags = sorted(
+        d for d in subdirs
+        if d.startswith("ps5-fg-") and d not in ("ps5-fg-lang",)
+    )
+    status["vicefx_flags"] = flags
+    warnings = []
+    for bad, reason in (
+        ("ps5-fg-gens1", "FrameGen x2 (gens1) active"),
+        ("ps5-fg-gens2", "FrameGen x3 (gens2) active"),
+        ("ps5-fg-menukey-l3r3", "L3+R3 menu key conflicts with GTA VI Focus"),
+        ("ps5-fg-menukey-l3r3-hold", "L3+R3 hold menu key conflicts with GTA VI Focus"),
+    ):
+        if bad in flags:
+            warnings.append(reason)
+    status["vicefx_warnings"] = warnings
 
     vfx_raw = client.read_file("/data/viceFx/ps5-fg-status.txt")
     if vfx_raw:
@@ -736,6 +948,7 @@ def main(argv=None) -> int:
         has_action = any((
             args.logs, args.status, args.rollback, args.apply_preset,
             args.payloads_dir, args.icon, args.overwrite_profiles, args.dry_run,
+            args.install_pldmgr is not None,
         ))
         if not has_action:
             print(host)
@@ -749,6 +962,11 @@ def main(argv=None) -> int:
     client.connect()
     save_cached_host(host)
     try:
+        if args.install_pldmgr is not None:
+            result = install_pldmgr_payload(client, args.install_pldmgr, dry_run=args.dry_run)
+            print(json.dumps(result, indent=2))
+            return 0
+
         if args.logs:
             try:
                 text = fetch_last_run_log(client)

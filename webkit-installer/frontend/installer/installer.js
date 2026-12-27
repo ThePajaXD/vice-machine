@@ -71,7 +71,7 @@
     match = ['PlayStation 5/' + fwArg, fwArg];
   }
   var fw = match ? parseFloat(match[1]) : 0;
-  var supported = !match || (fw >= 3.00 && fw <= 13.60);
+  var supported = !match || (fw >= 3.00 && fw <= [[MAX_FW_PLACEHOLDER]]);
 
   function fail(message, offerRepair) {
     failed = true;
@@ -136,7 +136,7 @@
   if (!supported) {
     status.textContent = 'Firmware no soportado: ' + match[1];
     status.className = 'status error';
-    detail.textContent = 'Soportado: PS5 FW 3.00–13.60.';
+    detail.textContent = 'Soportado: PS5 FW 3.00–[[MAX_FW_PLACEHOLDER]].';
     progress.hidden = true;
     percent.hidden = true;
     fetch('/exit').catch(function () { });
