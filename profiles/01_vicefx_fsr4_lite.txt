@@ -9,6 +9,12 @@
 # @rmdir /data/viceFx/ps5-fg-tclight
 # @rmdir /data/viceFx/ps5-fg-fsr3
 # @rmdir /data/viceFx/ps5-fg-huddetect
+# @rmdir /data/viceFx/ps5-fg-patch-seriess
+# @rmdir /data/viceFx/ps5-fg-patch-seriess-low
+# @rmdir /data/viceFx/ps5-fg-rcas-med
+# @rmdir /data/viceFx/ps5-fg-rcas-high
+# @rmdir /data/viceFx/ps5-fg-color-vivid
+# @rmdir /data/viceFx/ps5-fg-color-cinema
 # @mkdir /data/viceFx/ps5-fg-gens0
 # @mkdir /data/viceFx/ps5-fg-menukey-hold
 # @mkdir /data/viceFx/ps5-fg-patch-120hz
@@ -22,7 +28,12 @@
 # @mkdir /data/viceFx/ps5-fg-norstat
 # @mkdir /data/viceFx/ps5-fg-f5-nodyn
 # @mkdir /data/viceFx/ps5-fg-profile-1080
+# @mkdir /data/viceFx/ps5-fg-render-1080
 # @mkdir /data/viceFx/ps5-fg-upscale-keep
+# @mkdir /data/viceFx/ps5-fg-lodbias-auto
+# @mkdir /data/viceFx/ps5-fg-rcas-low
+# @mkdir /data/viceFx/ps5-fg-patch-gamegfx
+# @mkdir /data/viceFx/ps5-fg-menu-gamegfx
 # @mkdir /data/viceFx/ps5-fg-antilag
 # @mkdir /data/viceFx/ps5-fg-patch-qualitylock
 # @mkdir /data/viceFx/ps5-fg-patch-weather-story

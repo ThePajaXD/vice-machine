@@ -1,6 +1,6 @@
 {
   "name": "base-fsr4",
-  "description": "PS5 Base 1440p 120Hz VRR — ViceFX FSR4-SOLIZ LITE (1080p->1440p, NO Frame Gen, fg=0) + Anti-Lag v3 + qualitylock",
+  "description": "PS5 Base 1440p 120Hz VRR — ViceFX FSR4-SOLIZ LITE (1080p->1440p, fg=0, lodbias-auto, RCAS LOW, Game graphics quirúrgico) + Anti-Lag v3",
   "default_profile": "01_vicefx_fsr4_lite.txt",
   "files": {
     "/data/viceFx/preset_vice_machine.json": {
@@ -11,6 +11,7 @@
       "refresh_hz": 120,
       "upscale_keep": true,
       "framegen": "OFF (gens0)",
+      "game_graphics": "surgical-v2 (7 rows)",
       "flags": [
         "gens0",
         "menukey-hold",
@@ -24,13 +25,21 @@
         "fsr4-nots",
         "norstat",
         "profile-1080",
+        "render-1080",
         "upscale-keep",
+        "lodbias-auto",
+        "rcas-low",
+        "patch-gamegfx",
+        "menu-gamegfx",
         "antilag",
         "patch-qualitylock",
         "patch-weather-story",
         "patch-noblur"
       ]
     }
+  },
+  "text_files": {
+    "/data/viceFx/ps5-fg-game-graphics.txt": "# ViceFX Game graphics — Fase 2 Quirúrgica 1080p->1440p (45-50 FPS)\nbvh_quality = low\nshadow_grass_shadows = low\nshadow_alpha_shadow_quality = low\nlocal_shadow_quality = medium\ntessellation = medium\nhair_simulation_quality = medium\nssro_sample_count = 1\n"
   },
   "dirs": [
     "/data/viceFx/ps5-fg-gens0",
@@ -46,7 +55,12 @@
     "/data/viceFx/ps5-fsr4-nots",
     "/data/viceFx/ps5-fg-norstat",
     "/data/viceFx/ps5-fg-profile-1080",
+    "/data/viceFx/ps5-fg-render-1080",
     "/data/viceFx/ps5-fg-upscale-keep",
+    "/data/viceFx/ps5-fg-lodbias-auto",
+    "/data/viceFx/ps5-fg-rcas-low",
+    "/data/viceFx/ps5-fg-patch-gamegfx",
+    "/data/viceFx/ps5-fg-menu-gamegfx",
     "/data/viceFx/ps5-fg-antilag",
     "/data/viceFx/ps5-fg-patch-qualitylock",
     "/data/viceFx/ps5-fg-patch-weather-story",
@@ -60,6 +74,13 @@
     "/data/viceFx/ps5-fg-codemem-on",
     "/data/viceFx/ps5-fg-tclight",
     "/data/viceFx/ps5-fg-fsr3",
-    "/data/viceFx/ps5-fg-huddetect"
+    "/data/viceFx/ps5-fg-huddetect",
+    "/data/viceFx/ps5-fg-patch-seriess",
+    "/data/viceFx/ps5-fg-patch-seriess-low",
+    "/data/viceFx/ps5-fg-rcas-med",
+    "/data/viceFx/ps5-fg-rcas-high",
+    "/data/viceFx/ps5-fg-color-subtle",
+    "/data/viceFx/ps5-fg-color-vivid",
+    "/data/viceFx/ps5-fg-color-cinema"
   ]
 }
