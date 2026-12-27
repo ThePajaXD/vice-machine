@@ -91,6 +91,7 @@ extern int sceUserServiceGetInitialUser(int *);
 extern int sceLncUtilInitialize(void);
 extern int sceLncUtilTerminate(void);
 extern uint32_t sceLncUtilLaunchApp(const char *title_id, const char *argv[], LncAppParam *param);
+extern int sceLncUtilGetAppIdOfRunningBigApp(void);
 extern int sceSystemServiceGetAppIdOfRunningBigApp(void);
 extern int sceSystemServiceKillApp(int app_id, int how, int reason, int core_dump);
 
@@ -1022,10 +1023,19 @@ int main(void) {
     }
 
     if (strcmp(slot_val, "ACTION:RESTART_GAME") == 0) {
-        dismiss_webkit_to_home();
+        /* Query running BigApp BEFORE dismissing WebKit so suspended GTA VI
+         * is reliably detected; fall back to sceLncUtilGetAppIdOfRunningBigApp. */
         int running_id = sceSystemServiceGetAppIdOfRunningBigApp();
+        if (running_id <= 0) {
+            sceLncUtilInitialize();
+            int lnc_id = sceLncUtilGetAppIdOfRunningBigApp();
+            sceLncUtilTerminate();
+            if (lnc_id > 0)
+                running_id = lnc_id;
+        }
         run_log("action=RESTART_GAME title=%s running_app_id=0x%08x",
                 launch_title, (uint32_t)running_id);
+        dismiss_webkit_to_home();
         if (running_id > 0) {
             int krc = sceSystemServiceKillApp(running_id, -1, 0, 0);
             run_log("restart_game kill app_id=0x%08x rc=0x%08x",

@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.4.1] — 2026-12-27
+### Fixes & FSR4 Lite Tuning
+- **`ACTION:RESTART_GAME` BigApp detection fix (`vice_runner.c`):** Queries `sceSystemServiceGetAppIdOfRunningBigApp()` (with `sceLncUtilGetAppIdOfRunningBigApp()` fallback) *before* `dismiss_webkit_to_home()` so suspended GTA VI instances are reliably killed and cleanly relaunched.
+- **FSR4 Lite `fg=0` profile optimization (`profiles/01`, `03`, `base-fsr4.json`):** Enables `ps5-fg-fsr4-skip-taa`, `ps5-fg-nouimask`, `ps5-fg-f4t-off`, `ps5-fsr4-nots`, and `ps5-fg-norstat`, and removes unused/flicker-prone `ps5-fg-tclight`, `ps5-fg-fsr3`, and `ps5-fg-huddetect`.
+- **`vice-sync --status`:** Only evaluates `baseline_ok` on cold-boot logs (`null` for warm `ACTION:*` runs) and includes `ps5-fsr4-*` flags in `vicefx_flags`.
+
 ## [0.4.0] — 2026-12-27
 ### Stability, Warm-Boot & DX
 - **Native Pre-flight ELF Validation & `fsync` Batching (`vice_runner.c`):** Validates profile ELFs before launching `ftpsrv`/`kstuff` — aborts immediately if a critical ELF (`ftpsrv.elf`, `kstuff*.elf`, `OnionHEN.elf`) is missing or corrupt, and gracefully skips missing optional ELFs while keeping `fsync()` reserved for critical checkpoints (~70% fewer synchronous SSD flushes on boot).

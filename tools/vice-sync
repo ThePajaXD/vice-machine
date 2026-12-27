@@ -737,13 +737,16 @@ def parse_boot_metrics(log_text: str) -> dict:
                 if km:
                     metrics[key] = int(km.group(1))
 
-    metrics["baseline_ok"] = (
-        metrics["fail"] == 0
-        and metrics["retries"] == 0
-        and (metrics["dismiss_ms"] is None or metrics["dismiss_ms"] <= 50)
-        and (metrics["prelaunch_ms"] <= 2500)
-        and (metrics["launch_ms"] is None or metrics["launch_ms"] <= 28000)
-    )
+    if metrics["session"] == "cold":
+        metrics["baseline_ok"] = (
+            metrics["fail"] == 0
+            and metrics["retries"] == 0
+            and (metrics["dismiss_ms"] is None or metrics["dismiss_ms"] <= 50)
+            and (metrics["prelaunch_ms"] <= 2500)
+            and (metrics["launch_ms"] is None or metrics["launch_ms"] <= 28000)
+        )
+    else:
+        metrics["baseline_ok"] = None
     return metrics
 
 
