@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.4.2] — 2026-12-27
+### Safety & Telemetry Polish
+- **`ACTION:LEONIDA` ViceFX settle guard (`vice_runner.c`):** When a BigApp and `/data/viceFx/ps5-fg-auto.pid` are active but `ps5-fg-status.txt` is missing or stale (>30 s, e.g. right after `ACTION:RESTART_GAME` with `ps5-fg-nodbgwait`), waits up to 30 s for ViceFX to finish claiming `0x8f6b000` before injecting Leonida (0 ms delay when already live in-world).
+- **`vice-sync --status` VRR telemetry:** Reports active `/data/ps5-vrr-unlock/` switches (`lfc-even`, `lfc-takeover`, `lfc-native`, `lfc-off`), `vrr-lfcd` version, and latest LFC pacing line from `/data/vrr-lfcd.txt`.
+- Includes `2d287ab` + `49c49db` FSR4 Lite profile tuning (`lodbias-auto`, `rcas-low`, surgical 7-row `ps5-fg-game-graphics.txt`, `ps5-fg-nodbgwait`).
+
 ## [0.4.1] — 2026-12-27
 ### Fixes & FSR4 Lite Tuning
 - **`ACTION:RESTART_GAME` BigApp detection fix (`vice_runner.c`):** Queries `sceSystemServiceGetAppIdOfRunningBigApp()` (with `sceLncUtilGetAppIdOfRunningBigApp()` fallback) *before* `dismiss_webkit_to_home()` so suspended GTA VI instances are reliably killed and cleanly relaunched.

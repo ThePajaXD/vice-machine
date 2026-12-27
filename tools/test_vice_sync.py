@@ -197,6 +197,9 @@ def test_fetch_ps5_status():
             b"[+68000ms] summary ok=7 fail=0 skip=0 aborted=0 post_aborted=0\n"
         ),
         "/data/viceFx/ps5-fg-status.txt": b"v=1 fg=0 gens=0 base=4450 out=4450 ups=fsr4 rin=1920x1080 rout=2560x1440 gpu=2240 gb=100 dyn=off\n",
+        "/data/ps5-vrr-unlock/lfc-even": b"",
+        "/data/ps5-vrr-unlock/lfc-takeover": b"",
+        "/data/vrr-lfcd.txt": b"LFC daemon v1.3.9 fw 0x13600007\n17:30:56 status: LFC plane 1 (43 flips/s) target 2107 lines (86.8 Hz)\n",
     })
     client.dirs.update({
         "/data/viceFx/ps5-fg-gens0",
@@ -214,6 +217,9 @@ def test_fetch_ps5_status():
     assert st["boot_metrics"]["prelaunch_ms"] == 605
     assert st["boot_metrics"]["launch_ms"] == 24800
     assert st["boot_metrics"]["baseline_ok"] is True
+    assert st["vrr_status"]["version"] == "v1.3.9"
+    assert st["vrr_status"]["flags"] == ["lfc-even", "lfc-takeover"]
+    assert "86.8 Hz" in st["vrr_status"]["last_line"]
     assert "ps5-fg-upscaler-fsr4" in st["vicefx_flags"]
     assert st["vicefx_warnings"] == []
 

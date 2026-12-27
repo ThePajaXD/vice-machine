@@ -851,6 +851,7 @@ def fetch_ps5_status(client) -> dict:
         "pldmgr_installer": None,
         "last_run": None,
         "boot_metrics": None,
+        "vrr_status": None,
         "vicefx_flags": [],
         "vicefx_warnings": [],
         "vicefx_live": None,
@@ -878,6 +879,32 @@ def fetch_ps5_status(client) -> dict:
         if summary:
             status["last_run"] = summary
         status["boot_metrics"] = parse_boot_metrics(log_text)
+
+    vrr_entries = []
+    try:
+        vrr_entries = client.list_dir("/data/ps5-vrr-unlock")
+    except Exception:
+        vrr_entries = []
+    if hasattr(client, "list_subdirs"):
+        try:
+            vrr_entries = sorted(set(vrr_entries + client.list_subdirs("/data/ps5-vrr-unlock")))
+        except Exception:
+            pass
+    vrr_flags = [
+        name for name in ("lfc-even", "lfc-takeover", "lfc-native", "lfc-off", "nowatch")
+        if name in vrr_entries
+    ]
+    lfcd_raw = client.read_file("/data/vrr-lfcd.txt")
+    if vrr_flags or lfcd_raw:
+        vrr_info = {"flags": vrr_flags, "version": None, "last_line": None}
+        if lfcd_raw:
+            lfcd_lines = [ln.strip() for ln in lfcd_raw.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+            if lfcd_lines:
+                vm = re.search(r"LFC daemon\s+(v\S+)", lfcd_lines[0])
+                if vm:
+                    vrr_info["version"] = vm.group(1)
+                vrr_info["last_line"] = lfcd_lines[-1]
+        status["vrr_status"] = vrr_info
 
     subdirs = []
     if hasattr(client, "list_subdirs"):

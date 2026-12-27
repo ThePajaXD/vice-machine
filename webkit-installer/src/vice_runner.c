@@ -998,6 +998,31 @@ int main(void) {
             run_log_close();
             return 1;
         }
+        /* Guard against 0x8f6b000 collision right after ACTION:RESTART_GAME:
+         * if a BigApp + ViceFX auto-loader are active but ps5-fg-status.txt is
+         * missing or stale (>30s), briefly wait for ViceFX to settle first. */
+        struct stat vfx_pid_st;
+        if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 &&
+            stat("/data/viceFx/ps5-fg-auto.pid", &vfx_pid_st) == 0) {
+            time_t vfx_mtime = 0;
+            char st_buf[256];
+            int have_st = read_vfx_status_snap(&vfx_mtime, st_buf, sizeof(st_buf));
+            time_t now_s = time(NULL);
+            int live_ok = have_st && has_vfx_v1_token(st_buf) &&
+                          (now_s <= 0 || (now_s - vfx_mtime) <= 30);
+            if (!live_ok) {
+                snapshot_vfx_status();
+                run_log("action=LEONIDA waiting for ViceFX settle (have=%d age=%llds)",
+                        have_st, (long long)(now_s - vfx_mtime));
+                vmch_notify("Vice Machine: esperando ViceFX antes de Leonida...");
+                if (wait_for_vicefx_ready(30) != 0) {
+                    run_log("action=LEONIDA abort: ViceFX not ready after 30s");
+                    vmch_notify("Vice Machine: ViceFX no listo; Leonida cancelado por seguridad");
+                    run_log_close();
+                    return 1;
+                }
+            }
+        }
         char path[320];
         size_t sent = 0;
         int err = 0;
