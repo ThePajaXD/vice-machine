@@ -105,6 +105,7 @@ static void apply_custom_icon_if_present(void) {
 atomic_int http_keep_running = 1;
 atomic_int install_completed = 0;
 atomic_int webkit_data_cleared = 0;
+static atomic_int active_log_waiters = 0;
 
 static int firmware_supported(struct MHD_Connection *conn) {
     const char *ua = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "User-Agent");
@@ -112,7 +113,7 @@ static int firmware_supported(struct MHD_Connection *conn) {
     const char *fw_arg = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "fw");
     float fw = ps5 ? strtof(ps5 + 14, NULL) : (fw_arg ? strtof(fw_arg, NULL) : 0.0f);
     if (fw == 0.0f) return 1; /* desktop preview */
-    return fw >= 3.00f && fw <= 13.60f;
+    return fw >= VMCH_MIN_CACHE_FW && fw <= VMCH_MAX_CACHE_FW;
 }
 
 static void add_cors_headers(struct MHD_Response *resp) {
@@ -152,10 +153,12 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
     struct MHD_Response *resp = NULL;
     int http_status = MHD_HTTP_OK;
+    int allow_cors = 1;
     int cache_allowed = firmware_supported(conn);
     int entry_page = strcmp(url, ROUTE_INDEX) == 0 || strcmp(url, ROUTE_INDEX_HTML) == 0;
 
     if (strcmp(url, ROUTE_INSTALL) == 0) {
+        allow_cors = 0;
         int err = installer_install_app_if_needed();
         if (err == 0) {
             apply_custom_icon_if_present();
@@ -175,6 +178,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             http_status = MHD_HTTP_INTERNAL_SERVER_ERROR;
         }
     } else if (strcmp(url, ROUTE_EXIT) == 0) {
+        allow_cors = 0;
         installer_log("[VMCH] Exit requested by client. Stopping server...\n");
         resp = MHD_create_response_from_buffer(2, (void *)"OK",
                                                MHD_RESPMEM_PERSISTENT);
@@ -198,21 +202,33 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         size_t pos = 0;
         if (pos_str) pos = (size_t)strtoull(pos_str, NULL, 10);
 
-        char *logs = malloc(16384 + 64);
-        if (logs) {
-            size_t copied = installer_wait_logs(&pos, logs, 16384);
-            resp = MHD_create_response_from_buffer(copied, (void *)logs, MHD_RESPMEM_MUST_FREE);
+        /* Reserve at least 2 of 4 MHD pool threads for /install and assets. */
+        if (atomic_fetch_add(&active_log_waiters, 1) >= 2) {
+            atomic_fetch_sub(&active_log_waiters, 1);
+            resp = MHD_create_response_from_buffer(0, NULL, MHD_RESPMEM_PERSISTENT);
             char pos_hdr[64];
             snprintf(pos_hdr, sizeof(pos_hdr), "%zu", pos);
             MHD_add_response_header(resp, "X-Log-Pos", pos_hdr);
             MHD_add_response_header(resp, "Content-Type", "text/plain");
         } else {
-            const char *oom = "500 Internal Server Error\n";
-            resp = MHD_create_response_from_buffer(strlen(oom), (void *)oom,
-                                                   MHD_RESPMEM_PERSISTENT);
-            http_status = MHD_HTTP_INTERNAL_SERVER_ERROR;
+            char *logs = malloc(16384 + 64);
+            if (logs) {
+                size_t copied = installer_wait_logs(&pos, logs, 16384);
+                resp = MHD_create_response_from_buffer(copied, (void *)logs, MHD_RESPMEM_MUST_FREE);
+                char pos_hdr[64];
+                snprintf(pos_hdr, sizeof(pos_hdr), "%zu", pos);
+                MHD_add_response_header(resp, "X-Log-Pos", pos_hdr);
+                MHD_add_response_header(resp, "Content-Type", "text/plain");
+            } else {
+                const char *oom = "500 Internal Server Error\n";
+                resp = MHD_create_response_from_buffer(strlen(oom), (void *)oom,
+                                                       MHD_RESPMEM_PERSISTENT);
+                http_status = MHD_HTTP_INTERNAL_SERVER_ERROR;
+            }
+            atomic_fetch_sub(&active_log_waiters, 1);
         }
     } else if (strcmp(url, ROUTE_CLEAR_WEBKIT_DATA) == 0) {
+        allow_cors = 0;
         /* Explicit confirmation token prevents accidental wiping of shared
          * WebKit AppCache (WKAL00001 / LITE00001 / PMCH00001). */
         const char *confirm = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "confirm");
@@ -338,7 +354,8 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
     if (!resp)
         return MHD_NO;
 
-    add_cors_headers(resp);
+    if (allow_cors)
+        add_cors_headers(resp);
     enum MHD_Result ret = MHD_queue_response(conn, http_status, resp);
     MHD_destroy_response(resp);
     return ret;

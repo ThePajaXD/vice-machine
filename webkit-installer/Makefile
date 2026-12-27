@@ -46,7 +46,7 @@ HOST_PAYLOAD_VIRTUAL ?= $(if $(filter-out installer.elf,$(notdir $(HOST_PAYLOAD)
 
 STAGE := frontend/dist
 REGISTRY := include/file_registry.h include/file_registry.c
-ICONS := assets/icon0.png assets/icon.ico
+ICONS := assets/icon0.png assets/brand-icon.png assets/icon.ico
 INSTALLER_LOGO := frontend/installer/logo.svg
 
 SIMULATE ?= 0
@@ -67,14 +67,14 @@ deps:
 
 icons: $(ICONS) $(INSTALLER_LOGO)
 
-assets/icon0.png assets/icon.ico: assets/icon.svg tools/gen_icons.py
+assets/icon0.png assets/brand-icon.png assets/icon.ico: assets/icon.svg tools/gen_icons.py
 	$(PYTHON) tools/gen_icons.py
 
 $(INSTALLER_LOGO): assets/icon.svg
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h
+$(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h include/vmch_proc.h
 	@mkdir -p $(dir $@)
 	$(CC) -Os -Wall -ffunction-sections -fdata-sections -Iinclude -I$(INSTALLER_COMMON) "-I$(TARGET)/include" $(LDFLAGS) -o $@ src/vice_runner.c "-L$(TARGET)/lib" -lSceSystemService -lSceUserService
 	$(STRIP) $@
@@ -96,7 +96,7 @@ registry: version page icons $(INSTALLER_LOGO)
 	rm -rf $(STAGE)
 	@mkdir -p $(STAGE)/app/$(BUILD_VERSION)
 	cp -R frontend/installer/. $(STAGE)/
-	cp assets/icon0.png $(STAGE)/brand-icon.png
+	cp assets/brand-icon.png $(STAGE)/brand-icon.png
 	cp frontend/pointer/index.html $(STAGE)/app/index.html
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
 	@echo "$(BUILD_VERSION)" > $(STAGE)/VERSION
@@ -128,6 +128,6 @@ test:
 
 clean:
 	rm -rf $(STAGE) build/autoloader build/host
-	rm -f $(ELF) $(RUNNER_ELF) $(REGISTRY) include/vicemachine_version.h assets/param.json assets/icon0.png assets/icon.ico vice-machine-webkit-host.py
+	rm -f $(ELF) $(RUNNER_ELF) $(REGISTRY) include/vicemachine_version.h assets/param.json assets/icon0.png assets/brand-icon.png assets/icon.ico vice-machine-webkit-host.py
 
 .PHONY: all version print-version deps icons page registry host test clean

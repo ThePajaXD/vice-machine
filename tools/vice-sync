@@ -12,19 +12,23 @@ Maintains /data/vice_machine/ over PS5 FTP (ftpsrv) with:
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime
 import ftplib
 import hashlib
 import io
+import ipaddress
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILES_DIR = REPO_ROOT / "profiles"
 DEFAULT_PRESETS_DIR = REPO_ROOT / "tools" / "presets"
 DEFAULT_BACKUP_ROOT = Path.home() / ".vice-machine" / "backups"
+DEFAULT_LAST_HOST_FILE = Path.home() / ".vice-machine" / "last_host"
 
 REMOTE_BASE = "/data/vice_machine"
 FORBIDDEN_PREFIXES = ("/data/ps5_autoloader",)
@@ -56,6 +60,161 @@ def validate_elf_bytes(name: str, data: bytes) -> None:
         raise ValueError(f"{name}: invalid ELF64 header (expected PS5 ELF binary)")
 
 
+def _is_not_found_ftp_error(exc: Exception) -> bool:
+    if not isinstance(exc, ftplib.error_perm):
+        return False
+    msg = str(exc).strip().lower()
+    return msg.startswith(("550", "553")) or "not found" in msg or "no such" in msg
+
+
+def _is_unsupported_ftp_cmd(exc: Exception) -> bool:
+    if not isinstance(exc, ftplib.error_perm):
+        return False
+    msg = str(exc).strip()
+    return msg.startswith(("500", "502", "504"))
+
+
+def list_available_presets(presets_dir: Path = DEFAULT_PRESETS_DIR) -> list:
+    if not presets_dir.is_dir():
+        return []
+    return sorted(p.stem for p in presets_dir.glob("*.json"))
+
+
+def probe_ftp_banner(host: str, port: int = 2121, timeout: float = 0.35):
+    """Attempt fast TCP connect to PS5 ftpsrv and return the 220 FTP banner (or None)."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            banner = sock.recv(256).decode("utf-8", errors="replace").strip()
+            if banner.startswith("220"):
+                return banner
+    except OSError:
+        return None
+    return None
+
+
+def _local_ipv4_addresses() -> list:
+    found = []
+    for target in ("10.255.255.255", "192.168.1.1", "172.16.0.1", "1.1.1.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((target, 80))
+                ip = s.getsockname()[0]
+                if ip and not ip.startswith("127.") and ip not in found:
+                    found.append(ip)
+        except OSError:
+            pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127.") and ip not in found:
+                found.append(ip)
+    except OSError:
+        pass
+    return found
+
+
+def candidate_subnets(explicit_subnet: str = None, cached_host: str = None) -> list:
+    nets = []
+    seen = set()
+
+    def add_net(net_obj):
+        key = str(net_obj)
+        if key not in seen:
+            seen.add(key)
+            nets.append(net_obj)
+
+    if explicit_subnet:
+        add_net(ipaddress.IPv4Network(explicit_subnet, strict=False))
+        return nets
+
+    if cached_host:
+        try:
+            add_net(ipaddress.IPv4Interface(f"{cached_host}/24").network)
+        except ValueError:
+            pass
+
+    for ip in _local_ipv4_addresses():
+        try:
+            add_net(ipaddress.IPv4Interface(f"{ip}/24").network)
+        except ValueError:
+            pass
+    return nets
+
+
+def read_cached_host(last_host_file: Path = DEFAULT_LAST_HOST_FILE):
+    try:
+        val = last_host_file.read_text(encoding="utf-8").strip()
+        ipaddress.IPv4Address(val)
+        return val
+    except Exception:
+        return None
+
+
+def save_cached_host(host: str, last_host_file: Path = DEFAULT_LAST_HOST_FILE) -> None:
+    try:
+        ipaddress.IPv4Address(host)
+        last_host_file.parent.mkdir(parents=True, exist_ok=True)
+        last_host_file.write_text(host + "\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def discover_ps5_host(
+    port: int = 2121,
+    subnet: str = None,
+    timeout: float = 0.35,
+    last_host_file: Path = DEFAULT_LAST_HOST_FILE,
+    probe_fn=None,
+) -> str:
+    """Discover PS5 ftpsrv IPv4 on local /24 subnet(s), checking cached last_host first."""
+    probe = probe_fn or probe_ftp_banner
+    cached = read_cached_host(last_host_file)
+    if cached and not subnet:
+        banner = probe(cached, port, timeout)
+        if banner:
+            return cached
+
+    nets = candidate_subnets(explicit_subnet=subnet, cached_host=cached)
+    if not nets:
+        raise RuntimeError("Could not determine local IPv4 subnet; pass --subnet CIDR or --host IP")
+
+    hosts = []
+    seen_hosts = set()
+    for net in nets:
+        for ip in net.hosts():
+            s = str(ip)
+            if s not in seen_hosts:
+                seen_hosts.add(s)
+                hosts.append(s)
+
+    matches = []
+    with ThreadPoolExecutor(max_workers=min(64, max(8, len(hosts)))) as pool:
+        futs = {pool.submit(probe, h, port, timeout): h for h in hosts}
+        for fut in as_completed(futs):
+            h = futs[fut]
+            try:
+                banner = fut.result()
+            except Exception:
+                banner = None
+            if banner:
+                matches.append((h, banner))
+
+    if not matches:
+        net_list = ", ".join(str(n) for n in nets)
+        raise RuntimeError(f"No PS5 FTP server found on port {port} in {net_list}")
+
+    def score(item):
+        b = item[1].lower()
+        preferred = 0 if ("ftpsrv" in b or "ps5" in b) else 1
+        return (preferred, item[0])
+
+    matches.sort(key=score)
+    best_host = matches[0][0]
+    save_cached_host(best_host, last_host_file)
+    return best_host
+
+
 class FtpClient:
     """Thin wrapper over ftplib.FTP for PS5 ftpsrv operations."""
 
@@ -64,13 +223,16 @@ class FtpClient:
         self.port = port
         self.timeout = timeout
         self.ftp = None
+        self._dir_cache = {}
 
     def connect(self) -> None:
         self.ftp = ftplib.FTP()
         self.ftp.connect(self.host, self.port, timeout=self.timeout)
         self.ftp.login()
+        self._dir_cache.clear()
 
     def close(self) -> None:
+        self._dir_cache.clear()
         if self.ftp is not None:
             try:
                 self.ftp.quit()
@@ -81,6 +243,12 @@ class FtpClient:
                     pass
             self.ftp = None
 
+    def invalidate_cache(self, remote_dir: str = None) -> None:
+        if remote_dir is None:
+            self._dir_cache.clear()
+        else:
+            self._dir_cache.pop(remote_dir.rstrip("/") or "/", None)
+
     def ensure_dir(self, remote_dir: str) -> None:
         ensure_safe_remote_path(remote_dir)
         parts = [p for p in remote_dir.strip("/").split("/") if p]
@@ -89,6 +257,7 @@ class FtpClient:
             cur += "/" + part
             try:
                 self.ftp.mkd(cur)
+                self.invalidate_cache(os.path.dirname(cur) or "/")
             except ftplib.error_perm:
                 pass
 
@@ -96,26 +265,37 @@ class FtpClient:
         ensure_safe_remote_path(remote_dir)
         try:
             self.ftp.rmd(remote_dir)
+            self.invalidate_cache(os.path.dirname(remote_dir) or "/")
         except ftplib.error_perm:
             pass
 
-    def list_dir(self, remote_dir: str) -> list:
+    def list_dir(self, remote_dir: str, use_cache: bool = True) -> list:
         """List files in remote_dir using LIST (compatible with PS5 ftpsrv.elf, which lacks NLST)."""
+        cache_key = remote_dir.rstrip("/") or "/"
+        if use_cache and cache_key in self._dir_cache:
+            return list(self._dir_cache[cache_key])
+
         lines = []
         try:
             self.ftp.retrlines(f"LIST {remote_dir}", lines.append)
-        except Exception:
+        except ftplib.error_perm as exc:
+            if _is_not_found_ftp_error(exc):
+                return []
             try:
                 entries = self.ftp.nlst(remote_dir)
-                return sorted(
-                    {
-                        os.path.basename(e.rstrip("/"))
-                        for e in entries
-                        if os.path.basename(e.rstrip("/")) not in ("", ".", "..")
-                    }
-                )
-            except Exception:
-                return []
+            except ftplib.error_perm as exc2:
+                if _is_not_found_ftp_error(exc2):
+                    return []
+                raise
+            result = sorted(
+                {
+                    os.path.basename(e.rstrip("/"))
+                    for e in entries
+                    if os.path.basename(e.rstrip("/")) not in ("", ".", "..")
+                }
+            )
+            self._dir_cache[cache_key] = result
+            return list(result)
 
         result = []
         for line in lines:
@@ -126,29 +306,52 @@ class FtpClient:
             if name in ("", ".", "..") or perms.startswith("d"):
                 continue
             result.append(name)
-        return sorted(set(result))
+        result = sorted(set(result))
+        self._dir_cache[cache_key] = result
+        return list(result)
 
     def read_file(self, remote_path: str):
         buf = io.BytesIO()
         try:
             self.ftp.retrbinary(f"RETR {remote_path}", buf.write)
             return buf.getvalue()
-        except Exception:
-            return None
+        except ftplib.error_perm as exc:
+            if _is_not_found_ftp_error(exc):
+                return None
+            raise
+
+    def file_size(self, remote_path: str):
+        try:
+            return self.ftp.size(remote_path)
+        except ftplib.error_perm as exc:
+            if _is_unsupported_ftp_cmd(exc) or _is_not_found_ftp_error(exc):
+                return None
+            raise
 
     def file_exists(self, remote_path: str) -> bool:
         parent = os.path.dirname(remote_path) or "/"
         name = os.path.basename(remote_path)
-        if name and name in self.list_dir(parent):
+        if name and name in self.list_dir(parent, use_cache=True):
             return True
         return False
 
-    def write_file(self, remote_path: str, data: bytes) -> None:
+    def write_file(self, remote_path: str, data: bytes, verify_sha256: bool = False) -> None:
         ensure_safe_remote_path(remote_path)
-        parent = os.path.dirname(remote_path)
-        if parent:
+        parent = os.path.dirname(remote_path) or "/"
+        if parent and parent != "/":
             self.ensure_dir(parent)
         self.ftp.storbinary(f"STOR {remote_path}", io.BytesIO(data))
+        self.invalidate_cache(parent)
+
+        remote_size = self.file_size(remote_path)
+        if remote_size is not None and remote_size != len(data):
+            raise IOError(
+                f"Upload size mismatch for {remote_path}: expected {len(data)}, remote has {remote_size}"
+            )
+        if verify_sha256:
+            readback = self.read_file(remote_path)
+            if readback is None or sha256_bytes(readback) != sha256_bytes(data):
+                raise IOError(f"Upload SHA-256 read-back verification failed for {remote_path}")
 
 
 def load_manifest(path: Path) -> dict:
@@ -300,6 +503,7 @@ def sync_to_ps5(
     preset_name: str = None,
     presets_dir: Path = DEFAULT_PRESETS_DIR,
     icon_path: Path = None,
+    verify_upload: bool = False,
     dry_run: bool = False,
 ) -> dict:
     """Sync profiles, verified payloads, optional custom icon, and opt-in preset."""
@@ -365,7 +569,10 @@ def sync_to_ps5(
     for name, data, digest in staged_payloads:
         rpath = f"{REMOTE_BASE}/payloads/{name}"
         if not dry_run:
-            client.write_file(rpath, data)
+            if verify_upload:
+                client.write_file(rpath, data, verify_sha256=True)
+            else:
+                client.write_file(rpath, data)
         summary["uploaded_payloads"].append({"path": rpath, "sha256": digest, "size": len(data)})
 
     # 2.5 Upload optional user-supplied custom Home Screen icon (/data/vice_machine/icon0.png)
@@ -414,6 +621,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Sync /data/vice_machine/ payloads, profiles & opt-in presets over PS5 FTP.",
     )
     p.add_argument("--host", help="PS5 IP address (e.g. 10.177.64.188)")
+    p.add_argument("--discover", action="store_true",
+                   help="Auto-discover PS5 FTP server on local /24 subnet (uses cached last_host first)")
+    p.add_argument("--subnet", help="Optional IPv4 CIDR subnet for --discover (e.g. 10.177.64.0/24)")
     p.add_argument("--port", type=int, default=2121, help="PS5 FTP port (default: 2121)")
     p.add_argument("--profiles-dir", type=Path, default=DEFAULT_PROFILES_DIR)
     p.add_argument("--payloads-dir", type=Path, help="Local directory of .elf payloads to verify and upload")
@@ -423,10 +633,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUP_ROOT)
     p.add_argument("--overwrite-profiles", action="store_true",
                    help="Overwrite existing /data/vice_machine/profiles/*.txt and config.json")
-    p.add_argument("--apply-preset", choices=("base-fsr4", "base-40fps", "pro-quality"),
+    preset_choices = list_available_presets() or None
+    p.add_argument("--apply-preset", choices=preset_choices,
                    help="Opt-in preset to apply (backs up existing configs first)")
     p.add_argument("--icon", type=Path,
                    help="Optional custom PNG icon uploaded to /data/vice_machine/icon0.png")
+    p.add_argument("--verify-upload", action="store_true",
+                   help="Read back uploaded .elf payloads via FTP and verify SHA-256")
     p.add_argument("--rollback", metavar="SNAPSHOT",
                    help="Restore backup snapshot ('latest' or timestamp directory name)")
     p.add_argument("--logs", action="store_true",
@@ -513,12 +726,28 @@ def main(argv=None) -> int:
         print(f"Wrote manifest ({len(manifest['payloads'])} payloads) to {args.generate_manifest}")
         return 0
 
-    if not args.host:
-        print("Error: --host <PS5_IP> is required (or use --list-presets / --generate-manifest)", file=sys.stderr)
+    host = args.host
+    if args.discover and not host:
+        try:
+            host = discover_ps5_host(port=args.port, subnet=args.subnet)
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        has_action = any((
+            args.logs, args.status, args.rollback, args.apply_preset,
+            args.payloads_dir, args.icon, args.overwrite_profiles, args.dry_run,
+        ))
+        if not has_action:
+            print(host)
+            return 0
+
+    if not host:
+        print("Error: --host <PS5_IP> or --discover is required (or use --list-presets / --generate-manifest)", file=sys.stderr)
         return 2
 
-    client = FtpClient(args.host, args.port)
+    client = FtpClient(host, args.port)
     client.connect()
+    save_cached_host(host)
     try:
         if args.logs:
             try:
@@ -548,6 +777,7 @@ def main(argv=None) -> int:
             overwrite_profiles=args.overwrite_profiles,
             preset_name=args.apply_preset,
             icon_path=args.icon,
+            verify_upload=args.verify_upload,
             dry_run=args.dry_run,
         )
         print(json.dumps(summary, indent=2))

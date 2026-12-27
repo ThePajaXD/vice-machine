@@ -70,27 +70,50 @@ async function fetchText(primary, fallback) {
   throw new Error("Could not load " + primary);
 }
 
-async function dispatchWarmAction(api, elfName, slotAction, needExploit) {
-  const autoloadCode = await fetchText("payloads/autoload.js", "autoload.js");
-  const url = elfName + "?slot=" + encodeURIComponent(slotAction);
-  await api.log(`[*] Warm-boot action: pre-fetching ${elfName} (${slotAction})...`, "info");
-
+async function fetchPatchedRunner(elfName, slotValue) {
+  const ui = typeof window !== "undefined" ? window.ViceMachineUI : null;
+  if (ui && typeof ui.patchRunnerSlot === "function") {
+    const elfResp = await fetch(elfName);
+    if (!elfResp.ok) throw new Error("Failed to fetch " + elfName);
+    const elfBytes = await elfResp.arrayBuffer();
+    return ui.patchRunnerSlot(elfBytes, slotValue || "DEFAULT");
+  }
+  const url = slotValue
+    ? elfName + "?slot=" + encodeURIComponent(slotValue)
+    : elfName;
   const elfResp = await fetch(url);
   if (!elfResp.ok) throw new Error("Failed to fetch " + url);
-  const elfBytes = await elfResp.arrayBuffer();
+  return await elfResp.arrayBuffer();
+}
 
-  if (needExploit) {
+async function dispatchWarmAction(api, elfName, slotAction) {
+  // Re-probe :9021 live on every click so retries after a send error never
+  // re-run relapse.js when elfldr is already listening.
+  const elfldrUp = await isLoopbackPortOpen(api, 9021);
+  if (!elfldrUp) {
     const choice = selectExploit();
-    const exploitCode = await fetchText(choice.file, choice.fallback);
+    let exploitCode = await fetchText(choice.file, choice.fallback);
     await api.log(`[*] Starting elfldr (:9021) for ${slotAction}...`, "info");
     const exploitResult = await api.executePayload(exploitCode, choice.args || []);
+    exploitCode = null;
     if (exploitResult && exploitResult.failed) {
       throw new Error(choice.file + " failed while starting elfldr for " + slotAction);
     }
   }
 
+  // Fetch autoload.js and runner ELF only after exploit completes to minimize
+  // peak WebKit JS heap pressure.
+  let autoloadCode = await fetchText("payloads/autoload.js", "autoload.js");
+  await api.log(`[*] Staging ${elfName} (${slotAction})...`, "info");
+  let elfBytes = await fetchPatchedRunner(elfName, slotAction);
+
   await api.log(`[*] Sending ${slotAction} via ${elfName}...`, "info");
-  await api.executePayload(autoloadCode, [elfName, elfBytes]);
+  try {
+    await api.executePayload(autoloadCode, [elfName, elfBytes]);
+  } finally {
+    elfBytes = null;
+    autoloadCode = null;
+  }
 }
 
 return async function (api) {
@@ -111,14 +134,13 @@ return async function (api) {
 
     const ui = typeof window !== "undefined" ? window.ViceMachineUI : null;
     if (ui && typeof ui.enterWarmBootGuard === "function") {
-      const needExploit = !elfldrActive;
       await new Promise((resolve) => {
         let busy = false;
         const runAction = async (slotAction) => {
           if (busy) return;
           busy = true;
           try {
-            await dispatchWarmAction(api, elfName, slotAction, needExploit);
+            await dispatchWarmAction(api, elfName, slotAction);
             resolve();
           } catch (err) {
             busy = false;
@@ -144,30 +166,32 @@ return async function (api) {
   // Wait for profile selection BEFORE fetching relapse.js/autoload.js to keep
   // WebKit heap pressure minimal during UI countdown & profile selection.
   const ui = typeof window !== "undefined" ? window.ViceMachineUI : null;
+  let chosenSlot = "DEFAULT";
   if (ui && typeof ui.waitForProfileSelection === "function") {
-    await ui.waitForProfileSelection();
+    const chosen = await ui.waitForProfileSelection();
+    if (chosen && chosen.id) chosenSlot = chosen.id;
   }
 
   const choice = selectExploit();
   await api.log(`[*] Auto-dispatch: selected ${choice.file} (${choice.reason})`, "info");
 
-  const exploitCode = await fetchText(choice.file, choice.fallback);
-  const autoloadCode = await fetchText("payloads/autoload.js", "autoload.js");
-
-  await api.log(`[*] Pre-fetching ${elfName}...`, "info");
-  let elfBytes = null;
-  try {
-    const elfResp = await fetch(elfName);
-    if (elfResp.ok) {
-      elfBytes = await elfResp.arrayBuffer();
-    }
-  } catch (e) {}
-
+  // Phase 1: load & execute relapse.js with empty payload buffers so WebKit heap
+  // stays clean during memory corruption / spray (mitigates cold-boot OOM).
+  let exploitCode = await fetchText(choice.file, choice.fallback);
   const exploitResult = await api.executePayload(exploitCode, choice.args || []);
+  exploitCode = null;
   if (exploitResult && exploitResult.failed) {
     throw new Error(choice.file + " failed; refusing to send the ELF payload");
   }
 
-  await api.log(`[*] Staging and sending ${elfName}...`, "info");
-  await api.executePayload(autoloadCode, [elfName, elfBytes]);
+  // Phase 2: fetch autoload.js + runner ELF sequentially only after :9021 is up.
+  let autoloadCode = await fetchText("payloads/autoload.js", "autoload.js");
+  await api.log(`[*] Staging and sending ${elfName} (${chosenSlot})...`, "info");
+  let elfBytes = await fetchPatchedRunner(elfName, chosenSlot);
+  try {
+    await api.executePayload(autoloadCode, [elfName, elfBytes]);
+  } finally {
+    elfBytes = null;
+    autoloadCode = null;
+  }
 };

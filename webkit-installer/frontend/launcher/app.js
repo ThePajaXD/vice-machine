@@ -191,7 +191,7 @@
   var pendingSlotOverride = null;
   var runnerDispatched = false;
   var guardCallbacks = {};
-  var gamepadRafId = 0;
+  var gamepadTimerId = 0;
 
   function update(next, message, state) {
     var nextPct = Math.max(percent, next);
@@ -301,7 +301,7 @@
     if (paused) {
       stopCountdown();
     } else {
-      if (remaining <= 0) remaining = DEFAULT_COUNTDOWN;
+      if (remaining <= 0) remaining = DEFAULT_COUNTDOWN > 0 ? DEFAULT_COUNTDOWN : 2;
       startCountdown();
     }
     renderCountdown();
@@ -440,8 +440,8 @@
   });
 
   // DualSense Gamepad polling (standard W3C Gamepad mapping on PS5 WebKit).
-  // Runs only during interactive states ('select' / 'guard') so 0% CPU is spent
-  // on rAF polling while the WebKit exploit or ELF streaming is active.
+  // Polls at 20 Hz via setInterval only during interactive states ('select' / 'guard')
+  // so WebKit GC churn is minimized on cold boot and 0% CPU is spent during exploit/ELF handoff.
   var prevButtons = new Uint8Array(18);
   var prevStickX = 0;
   var prevStickY = 0;
@@ -458,14 +458,16 @@
     return 0;
   }
   function stopGamepad() {
-    if (gamepadRafId && typeof window.cancelAnimationFrame === 'function') {
-      window.cancelAnimationFrame(gamepadRafId);
+    if (gamepadTimerId) {
+      clearInterval(gamepadTimerId);
+      gamepadTimerId = 0;
     }
-    gamepadRafId = 0;
   }
   function pollGamepad() {
-    gamepadRafId = 0;
-    if (mode !== 'select' && mode !== 'guard') return;
+    if (mode !== 'select' && mode !== 'guard') {
+      stopGamepad();
+      return;
+    }
     try {
       var pads = navigator.getGamepads ? navigator.getGamepads() : null;
       var pad = pads && pads[0];
@@ -512,43 +514,17 @@
         }
       }
     } catch (e) { }
-    if ((mode === 'select' || mode === 'guard') && typeof window.requestAnimationFrame === 'function') {
-      gamepadRafId = window.requestAnimationFrame(pollGamepad);
-    }
   }
   function startGamepad() {
-    if (gamepadRafId || typeof window.requestAnimationFrame !== 'function') return;
+    if (gamepadTimerId) return;
     if (mode !== 'select' && mode !== 'guard') return;
-    gamepadRafId = window.requestAnimationFrame(pollGamepad);
+    gamepadTimerId = setInterval(pollGamepad, 50);
   }
   window.addEventListener('gamepadconnected', startGamepad);
   startGamepad();
 
-  // Public runtime bridge consumed by payload runner
-  window.ViceMachineUI = {
-    dataDir: DATA_DIR,
-    gameTitleId: GAME_TITLE_ID,
-    profiles: PROFILES,
-    getSelectedProfile: function () { return PROFILES[selectedIdx]; },
-    waitForProfileSelection: function () {
-      if (pendingSlotOverride) {
-        var overrideId = pendingSlotOverride;
-        pendingSlotOverride = null;
-        runnerDispatched = true;
-        return Promise.resolve({ id: overrideId, name: overrideId });
-      }
-      if (mode === 'launching') {
-        runnerDispatched = true;
-        return Promise.resolve(PROFILES[selectedIdx]);
-      }
-      return new Promise(function (resolve) { selectionResolve = resolve; });
-    },
-    enterWarmBootGuard: enterWarmBootGuard,
-    setProgress: update
-  };
-
   // Patch VMCH_PROFILE_SLOT in-place inside vice-runner ELF ArrayBuffer with
-  // the chosen profile right after countdown (or immediate Cross press).
+  // the chosen profile (used directly by autoloader.js without extra Response copy).
   var SLOT_PREFIX = 'VMCH_PROFILE_SLOT:';
   var SLOT_TOTAL = 128;
   var SLOT_NEEDLE = new Uint8Array(SLOT_PREFIX.length);
@@ -581,26 +557,47 @@
     return buffer;
   }
 
+  // Public runtime bridge consumed by payload runner
+  window.ViceMachineUI = {
+    dataDir: DATA_DIR,
+    gameTitleId: GAME_TITLE_ID,
+    profiles: PROFILES,
+    getSelectedProfile: function () { return PROFILES[selectedIdx]; },
+    waitForProfileSelection: function () {
+      if (pendingSlotOverride) {
+        var overrideId = pendingSlotOverride;
+        pendingSlotOverride = null;
+        runnerDispatched = true;
+        return Promise.resolve({ id: overrideId, name: overrideId });
+      }
+      if (mode === 'launching') {
+        runnerDispatched = true;
+        return Promise.resolve(PROFILES[selectedIdx]);
+      }
+      return new Promise(function (resolve) { selectionResolve = resolve; });
+    },
+    patchRunnerSlot: patchRunnerSlot,
+    enterWarmBootGuard: enterWarmBootGuard,
+    setProgress: update
+  };
+
+  // Compatibility fallback ONLY for legacy callers passing ?slot=... on vice-runner ELF.
   if (typeof window.fetch === 'function') {
     var nativeFetch = window.fetch.bind(window);
     window.fetch = function (input, init) {
       var url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (/vice-runner-[^/]*\.elf(?:\?|$)/.test(url)) {
+      if (/vice-runner(?:-[^/]*)?\.elf\?/.test(url)) {
         var slotMatch = /[?&]slot=([^&]+)/.exec(url);
         var cleanUrl = url.replace(/\?.*$/, '');
-        var slotPromise = slotMatch
-          ? Promise.resolve({ id: decodeURIComponent(slotMatch[1]) })
-          : window.ViceMachineUI.waitForProfileSelection();
-        return slotPromise.then(function (chosen) {
-          return nativeFetch(cleanUrl, init).then(function (resp) {
-            if (!resp.ok) return resp;
-            return resp.arrayBuffer().then(function (buf) {
-              var patched = patchRunnerSlot(buf, chosen && chosen.id ? chosen.id : 'DEFAULT');
-              return new Response(patched, {
-                status: resp.status,
-                statusText: resp.statusText,
-                headers: resp.headers
-              });
+        var slotVal = slotMatch ? decodeURIComponent(slotMatch[1]) : 'DEFAULT';
+        return nativeFetch(cleanUrl, init).then(function (resp) {
+          if (!resp.ok) return resp;
+          return resp.arrayBuffer().then(function (buf) {
+            var patched = patchRunnerSlot(buf, slotVal);
+            return new Response(patched, {
+              status: resp.status,
+              statusText: resp.statusText,
+              headers: resp.headers
             });
           });
         });
@@ -627,11 +624,13 @@
       observer.disconnect();
       return;
     }
-    if (/already active on 127\.0\.0\.1:9021|already jailbroken \(uid 0\)/i.test(text)) {
-      enterWarmBootGuard({
-        canLeonida: /9021/i.test(text),
-        telemetry: 'Detectado: ' + text.trim() + ' · kstuff/OnionHEN bloqueados'
-      });
+    if (/Warm session detected|already active on 127\.0\.0\.1:9021|already jailbroken \(uid 0\)/i.test(text)) {
+      if (mode !== 'guard') {
+        enterWarmBootGuard({
+          canLeonida: true,
+          telemetry: 'Detectado: ' + text.trim() + ' · kstuff/OnionHEN bloqueados'
+        });
+      }
       return;
     }
     if (error) {
@@ -662,7 +661,7 @@
     wrapper.scrollTop = wrapper.scrollHeight;
   });
   observer.observe(output, {
-    childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class']
+    childList: true, subtree: true, attributes: true, attributeFilter: ['class']
   });
 
   renderSelection();

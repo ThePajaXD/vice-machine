@@ -46,9 +46,11 @@ class MockFtpClient:
     def file_exists(self, remote_path):
         return remote_path in self.files
 
-    def write_file(self, remote_path, data):
+    def write_file(self, remote_path, data, verify_sha256=False):
         vice_sync.ensure_safe_remote_path(remote_path)
         self.files[remote_path] = data
+        if verify_sha256 and self.files.get(remote_path) != data:
+            raise IOError("verify failed")
 
 
 def make_dummy_elf(tag: bytes) -> bytes:
@@ -186,6 +188,144 @@ def test_fetch_ps5_status():
     assert "summary ok=7" in st["last_run"]["summary"]
 
 
+def test_discover_ps5_host():
+    with tempfile.TemporaryDirectory() as tmp:
+        last_host = Path(tmp) / "last_host"
+
+        def fake_probe(host, port, timeout):
+            if host == "10.177.64.188" and port == 2121:
+                return "220 ftpsrv ready"
+            if host == "10.177.64.5" and port == 2121:
+                return "220 Generic FTP"
+            return None
+
+        found = vice_sync.discover_ps5_host(
+            port=2121,
+            subnet="10.177.64.0/24",
+            last_host_file=last_host,
+            probe_fn=fake_probe,
+        )
+        assert found == "10.177.64.188", f"Expected ftpsrv host, got {found}"
+        assert last_host.read_text(encoding="utf-8").strip() == "10.177.64.188"
+
+        # Fast-path cached lookup (should hit 10.177.64.188 without scanning subnet)
+        calls = []
+        def cached_probe(host, port, timeout):
+            calls.append(host)
+            return "220 ftpsrv ready" if host == "10.177.64.188" else None
+
+        found_cached = vice_sync.discover_ps5_host(
+            port=2121,
+            last_host_file=last_host,
+            probe_fn=cached_probe,
+        )
+        assert found_cached == "10.177.64.188"
+        assert calls == ["10.177.64.188"]
+
+
+def test_ftp_client_strict_errors_cache_and_verify():
+    import ftplib
+
+    class FakeLowFtp:
+        def __init__(self):
+            self.list_calls = 0
+            self.stored = {}
+            self.bad_size = False
+            self.drop_next_read = False
+
+        def retrlines(self, cmd, cb):
+            self.list_calls += 1
+            if cmd.endswith("/missing"):
+                raise ftplib.error_perm("550 No such directory")
+            cb("-rw-r--r-- 1 0 0 10 Jan 1 00:00 01_vicefx_fsr4_lite.txt")
+
+        def retrbinary(self, cmd, cb):
+            if self.drop_next_read:
+                raise ConnectionResetError("FTP drop")
+            path = cmd.split(" ", 1)[1]
+            if path not in self.stored:
+                raise ftplib.error_perm("550 File not found")
+            cb(self.stored[path])
+
+        def mkd(self, d):
+            pass
+
+        def storbinary(self, cmd, fp):
+            path = cmd.split(" ", 1)[1]
+            self.stored[path] = fp.read()
+
+        def size(self, path):
+            if self.bad_size:
+                return 1
+            return len(self.stored[path])
+
+    c = vice_sync.FtpClient("127.0.0.1", 2121)
+    c.ftp = FakeLowFtp()
+
+    # Directory listing is cached until invalidated
+    assert c.list_dir("/data/vice_machine/profiles") == ["01_vicefx_fsr4_lite.txt"]
+    assert c.file_exists("/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt")
+    assert c.ftp.list_calls == 1
+
+    # Missing dir returns [] cleanly; missing file returns None
+    assert c.list_dir("/missing") == []
+    assert c.read_file("/data/vice_machine/nope.txt") is None
+
+    # Transport error must propagate (never swallowed during backup)
+    c.ftp.drop_next_read = True
+    try:
+        c.read_file("/data/vice_machine/config.json")
+        raise AssertionError("Expected ConnectionResetError to propagate")
+    except ConnectionResetError:
+        pass
+    c.ftp.drop_next_read = False
+
+    # Upload verification succeeds when size & SHA-256 match
+    payload = make_dummy_elf(b"verify-ok")
+    c.write_file("/data/vice_machine/payloads/test.elf", payload, verify_sha256=True)
+
+    # Size mismatch raises IOError immediately
+    c.ftp.bad_size = True
+    try:
+        c.write_file("/data/vice_machine/payloads/test.elf", payload)
+        raise AssertionError("Expected IOError on size mismatch")
+    except IOError:
+        pass
+
+
+def test_update_pldmgr_manifest():
+    import subprocess
+    import sys
+
+    script = REPO_ROOT / "tools" / "update_pldmgr_manifest.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        manifest = tmp_path / "payloads.json"
+        manifest.write_text((REPO_ROOT / "pldmgr" / "payloads.json").read_text(encoding="utf-8"), encoding="utf-8")
+        digest = "a" * 64
+        sums = tmp_path / "SHA256SUMS.txt"
+        sums.write_text(f"{digest}  ViceMachine_WebKit_v0.3.2.elf\n", encoding="utf-8")
+
+        subprocess.check_call([
+            sys.executable, str(script),
+            "--version", "v0.3.2",
+            "--sha256sums", str(sums),
+            "--date", "2026-12-27",
+            "--manifest", str(manifest),
+        ])
+        subprocess.check_call([
+            sys.executable, str(script),
+            "--check",
+            "--manifest", str(manifest),
+        ])
+        updated = json.loads(manifest.read_text(encoding="utf-8"))
+        entry = updated["payloads"][0]
+        assert entry["version"] == "v0.3.2"
+        assert entry["filename"] == "ViceMachine_WebKit_v0.3.2.elf"
+        assert entry["checksum"] == digest
+        assert entry["last_update"] == "2026-12-27"
+
+
 def main():
     test_isolation_guard()
     test_sync_preserves_existing_and_verifies_sha256()
@@ -193,7 +333,12 @@ def main():
     test_fetch_last_run_log()
     test_preset_dirs_and_smart_backup()
     test_fetch_ps5_status()
-    for preset in ("base-fsr4", "base-40fps", "pro-quality"):
+    test_discover_ps5_host()
+    test_ftp_client_strict_errors_cache_and_verify()
+    test_update_pldmgr_manifest()
+    presets = vice_sync.list_available_presets()
+    assert set(("base-fsr4", "base-40fps", "pro-quality")).issubset(presets)
+    for preset in presets:
         data = vice_sync.load_preset(preset)
         assert data["name"] == preset
     print("All vice-sync tests passed!")

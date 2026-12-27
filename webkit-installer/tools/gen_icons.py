@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Render monochrome minimal Vice Machine icon0.png (512x512) and icon.ico."""
+"""Render monochrome minimal Vice Machine icon0.png (512x512), brand-icon.png (128x128), and icon.ico."""
 
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PNG_PATH = os.path.join(ROOT, "assets", "icon0.png")
+BRAND_PNG_PATH = os.path.join(ROOT, "assets", "brand-icon.png")
 ICO_PATH = os.path.join(ROOT, "assets", "icon.ico")
 
 
@@ -51,12 +52,15 @@ def main():
     os.makedirs(os.path.dirname(PNG_PATH), exist_ok=True)
     img = render_icon(512)
     img.save(PNG_PATH, format="PNG")
+    # 128x128 lightweight brand icon for WebKit AppCache (~64 KiB RGBA vs 1 MiB for 512px)
+    brand = img.resize((128, 128), Image.Resampling.LANCZOS)
+    brand.save(BRAND_PNG_PATH, format="PNG", optimize=True)
     img.save(
         ICO_PATH,
         format="ICO",
         sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)],
     )
-    print(f"Generated {PNG_PATH} and {ICO_PATH}")
+    print(f"Generated {PNG_PATH}, {BRAND_PNG_PATH}, and {ICO_PATH}")
     return 0
 
 

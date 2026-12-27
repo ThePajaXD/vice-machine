@@ -9,6 +9,8 @@ on:
     paths:
       - 'webkit-installer/**'
       - 'profiles/**'
+      - 'tools/**'
+      - 'pldmgr/**'
       - '.github/workflows/build-webkit-installer.yml'
 
 permissions:
@@ -23,6 +25,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BUILD_TYPE: stable
+      PS5_SDK_TAG: v0.50
+      PS5_SDK_SHA256: 2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,20 +44,29 @@ jobs:
           sudo ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
           echo "LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config" >> "$GITHUB_ENV"
 
-      - name: Install prebuilt PS5 Payload SDK
+      - name: Restore cached PS5 Payload SDK
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ps5-payload-sdk
+          key: ps5-payload-sdk-${{ env.PS5_SDK_TAG }}-${{ env.PS5_SDK_SHA256 }}
+
+      - name: Install pinned PS5 Payload SDK
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SDK_URL="$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-            https://api.github.com/repos/ps5-payload-dev/sdk/releases/latest | \
-            python3 -c "import sys,json; d=json.load(sys.stdin); print(next(a['browser_download_url'] for a in d['assets'] if a['name']=='ps5-payload-sdk.zip'))")"
-          curl -fsSL -o "$RUNNER_TEMP/ps5-payload-sdk.zip" "$SDK_URL"
-          sudo mkdir -p /opt
-          sudo unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d /opt
-          sudo chown -R "$(id -u):$(id -g)" /opt/ps5-payload-sdk
-          echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> "$GITHUB_ENV"
-          echo "/opt/ps5-payload-sdk/bin" >> "$GITHUB_PATH"
-          /opt/ps5-payload-sdk/bin/prospero-clang --version
+          SDK_DIR="${{ runner.temp }}/ps5-payload-sdk"
+          if [ ! -x "$SDK_DIR/bin/prospero-clang" ]; then
+            SDK_URL="https://github.com/ps5-payload-dev/sdk/releases/download/${PS5_SDK_TAG}/ps5-payload-sdk.zip"
+            curl -fsSL -o "$RUNNER_TEMP/ps5-payload-sdk.zip" "$SDK_URL"
+            echo "${PS5_SDK_SHA256}  $RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum -c -
+            rm -rf "$SDK_DIR"
+            unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d "$RUNNER_TEMP"
+            rm -f "$RUNNER_TEMP/ps5-payload-sdk.zip"
+          fi
+          echo "PS5_PAYLOAD_SDK=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/bin" >> "$GITHUB_PATH"
+          "$SDK_DIR/bin/prospero-clang" --version
 
       - name: Fetch pinned build-time runtime dependencies
         env:
@@ -62,13 +75,23 @@ jobs:
           chmod +x webkit-installer/tools/download_deps.sh
           ./webkit-installer/tools/download_deps.sh
 
+      - name: Restore cached static libmicrohttpd
+        id: cache-mhd
+        uses: actions/cache@v4
+        with:
+          path: webkit-installer/third_party/libmicrohttpd
+          key: libmicrohttpd-${{ runner.os }}-${{ env.PS5_SDK_TAG }}-${{ hashFiles('webkit-installer/tools/download_deps.sh') }}
+
       - name: Build static libmicrohttpd for PS5 SDK
+        if: steps.cache-mhd.outputs.cache-hit != 'true'
         run: |
           bash webkit-installer/build/upstream/ps5-webkit-remote-loader/build_deps.sh
 
       - name: Build ViceMachine_WebKit ELF, PC Host, and run tests
         run: |
           set -euo pipefail
+          python3 tools/test_vice_sync.py
+          python3 tools/update_pldmgr_manifest.py --check --manifest pldmgr/payloads.json
           cd webkit-installer
           FULL="$(python3 tools/gen_version.py --print)"
           export BUILD_VERSION="$FULL"
@@ -124,4 +147,24 @@ jobs:
               --title "Vice Machine ${TAG}" \
               --generate-notes \
               ${PRERELEASE_FLAG}
+          fi
+
+      - name: Update pldmgr/payloads.json on stable release tag
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          git fetch origin main
+          git checkout -B main origin/main
+          python3 tools/update_pldmgr_manifest.py \
+            --version "$TAG" \
+            --sha256sums webkit-installer/SHA256SUMS.txt \
+            --manifest pldmgr/payloads.json
+          python3 tools/update_pldmgr_manifest.py --check --manifest pldmgr/payloads.json
+          if ! git diff --quiet pldmgr/payloads.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pldmgr/payloads.json
+            git commit -m "chore(pldmgr): update payloads.json for ${TAG} [skip ci]"
+            git push origin HEAD:main
           fi

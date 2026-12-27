@@ -32,6 +32,7 @@
 #include <unistd.h>
 
 #include "vicemachine.h"
+#include "vmch_proc.h"
 
 #define VMCH_ELFLDR_PORT 9021
 #define VMCH_FTP_PORT 2121
@@ -39,7 +40,7 @@
 #define VMCH_SLOT_LEN 128
 #define VMCH_STREAM_CHUNK 65536
 #define VMCH_MAX_ELF_SIZE (128UL * 1024UL * 1024UL)
-#define VMCH_CONNECT_ATTEMPTS 40
+#define VMCH_CONNECT_ATTEMPTS 24
 #define VMCH_CONNECT_INTERVAL_US 250000
 #define VMCH_CONNECT_TIMEOUT_MS 500
 #define VMCH_PROBE_TIMEOUT_MS 300
@@ -152,20 +153,22 @@ static int str_ieq(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
-static int str_icontains(const char *haystack, const char *needle) {
-    if (!haystack || !needle || !needle[0])
+/* Matches kstuff.elf, kstuff-14xx.elf, kstuff-ng.elf, kstuff_*.elf (case-insensitive). */
+static int is_kstuff_name(const char *name) {
+    if (!name)
         return 0;
-    size_t nlen = strlen(needle);
-    for (const char *p = haystack; *p; p++) {
-        size_t i = 0;
-        while (i < nlen && p[i] &&
-               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
-            i++;
-        }
-        if (i == nlen)
-            return 1;
+    size_t len = strlen(name);
+    if (len < 10)
+        return 0;
+    if (!str_ieq(name + len - 4, ".elf"))
+        return 0;
+    const char *prefix = "kstuff";
+    for (size_t i = 0; i < 6; i++) {
+        if (tolower((unsigned char)name[i]) != prefix[i])
+            return 0;
     }
-    return 0;
+    char next = name[6];
+    return next == '.' || next == '-' || next == '_';
 }
 
 static int connect_loopback_timeout(uint16_t port, int timeout_ms, int *out_errno) {
@@ -237,48 +240,12 @@ static int tcp_port_open(uint16_t port) {
 /* RAM-only KERN_PROC_ALL scan (resets automatically on cold boot; does not
  * rely on transient filesystem markers). */
 static int has_active_session_process(char *matched_out, size_t matched_len) {
-    int mib[4] = {1, 14, 8, 0};
-    pid_t mypid = getpid();
-    size_t buf_size = 0;
-    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
-        return 0;
-
-    buf_size += buf_size / 4;
-    uint8_t *buf = malloc(buf_size);
-    if (!buf)
-        return 0;
-
-    int found = 0;
-    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
-        const uint8_t *end = buf + buf_size;
-        for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
-            int ki_structsize = *(const int *)ptr;
-            if (ki_structsize < 467 || ptr + ki_structsize > end)
-                break;
-
-            pid_t ki_pid = *(const pid_t *)(ptr + 72);
-            char tdname[24];
-            memcpy(tdname, ptr + 447, 19);
-            tdname[19] = '\0';
-            ptr += ki_structsize;
-
-            if (ki_pid == mypid)
-                continue;
-            if (str_icontains(tdname, "ftpsrv") ||
-                str_icontains(tdname, "kstuff") ||
-                str_icontains(tdname, "onionhen") ||
-                str_icontains(tdname, "pldmgr")) {
-                if (matched_out && matched_len > 0) {
-                    snprintf(matched_out, matched_len, "%s", tdname);
-                }
-                found = 1;
-                break;
-            }
-        }
-    }
-
-    free(buf);
-    return found;
+    static const char *const session_procs[] = {
+        "ftpsrv", "kstuff", "onionhen", "pldmgr", "ps5debug", "vicetuner", "vicefx"
+    };
+    return vmch_proc_find_any_substr(
+        session_procs, sizeof(session_procs) / sizeof(session_procs[0]),
+        matched_out, matched_len);
 }
 
 static int is_warm_session(char *reason_out, size_t reason_len) {
@@ -495,7 +462,7 @@ static void load_config(char *default_profile, size_t prof_len,
     if (extract_json_string(buf, "default_profile", tmp, sizeof(tmp)) && is_safe_filename(tmp)) {
         snprintf(default_profile, prof_len, "%s", tmp);
     }
-    if (extract_json_string(buf, "auto_launch_title", tmp, sizeof(tmp))) {
+    if (extract_json_string(buf, "auto_launch_title", tmp, sizeof(tmp)) && is_safe_title_id(tmp)) {
         snprintf(launch_title, title_len, "%s", tmp);
     }
     int delay = extract_json_int(buf, "auto_launch_delay_sec", *launch_delay_sec);
@@ -673,39 +640,8 @@ static int send_elf_file(const char *filepath, int max_retries,
 }
 
 static int is_process_running(const char *substr) {
-    int mib[4] = {1, 14, 8, 0};
-    pid_t mypid = getpid();
-    size_t buf_size = 0;
-    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
-        return 0;
-
-    buf_size += buf_size / 4;
-    uint8_t *buf = malloc(buf_size);
-    if (!buf)
-        return 0;
-
-    int found = 0;
-    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
-        const uint8_t *end = buf + buf_size;
-        for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
-            int ki_structsize = *(const int *)ptr;
-            if (ki_structsize < 467 || ptr + ki_structsize > end)
-                break;
-            pid_t ki_pid = *(const pid_t *)(ptr + 72);
-            char tdname[24];
-            memcpy(tdname, ptr + 447, 19);
-            tdname[19] = '\0';
-            ptr += ki_structsize;
-
-            if (ki_pid != mypid && str_icontains(tdname, substr)) {
-                found = 1;
-                break;
-            }
-        }
-    }
-
-    free(buf);
-    return found;
+    const char *needles[1] = { substr };
+    return vmch_proc_find_any_substr(needles, 1, NULL, 0);
 }
 
 /* Dismiss WebKit browser (SceNKWebProcess) cleanly by navigating Orbis OS to
@@ -782,6 +718,18 @@ static void snapshot_vfx_status(void) {
     g_vfx_snap_taken = 1;
 }
 
+static int has_vfx_v1_token(const char *buf) {
+    const char *p = strstr(buf, "v=1");
+    while (p) {
+        int left_ok = (p == buf) || isspace((unsigned char)p[-1]);
+        int right_ok = (p[3] == '\0') || isspace((unsigned char)p[3]);
+        if (left_ok && right_ok)
+            return 1;
+        p = strstr(p + 3, "v=1");
+    }
+    return 0;
+}
+
 /* Wait until ViceFX writes a fresh ps5-fg-status.txt (confirming module.img
  * already claimed 0x8f6b000 and entered the game world) before injecting
  * post-launch payloads like ps5debug-NG.elf and LeonidaLoader_v0.7.1.elf. */
@@ -794,12 +742,13 @@ static int wait_for_vicefx_ready(int timeout_sec) {
             timeout_sec, (long long)g_vfx_before_mtime);
     uint64_t deadline = mono_ms() + (uint64_t)timeout_sec * 1000ULL;
     char cur_buf[256];
+    cur_buf[0] = '\0';
     while (mono_ms() < deadline) {
         time_t cur_mtime = 0;
         if (read_vfx_status_snap(&cur_mtime, cur_buf, sizeof(cur_buf))) {
             int changed = (cur_mtime != g_vfx_before_mtime) ||
                           (strcmp(cur_buf, g_vfx_before_snap) != 0);
-            if (changed && strstr(cur_buf, "v=1 ") != NULL) {
+            if (changed && has_vfx_v1_token(cur_buf)) {
                 run_log("wait-vicefx ready mtime=%lld (settling 2s)", (long long)cur_mtime);
                 usleep(2000000);
                 return 0;
@@ -807,7 +756,7 @@ static int wait_for_vicefx_ready(int timeout_sec) {
         }
         usleep(500000);
     }
-    run_log("wait-vicefx timeout after %ds", timeout_sec);
+    run_log("wait-vicefx timeout after %ds last_status=\"%.96s\"", timeout_sec, cur_buf);
     return -1;
 }
 
@@ -820,7 +769,9 @@ static void launch_title_uri(const char *title_id) {
 
     int uid = 0;
     if (sceUserServiceGetForegroundUser(&uid) != 0 || uid <= 0) {
-        uid = -1;
+        if (sceUserServiceGetInitialUser(&uid) != 0 || uid <= 0) {
+            uid = -1;
+        }
     }
 
     LncAppParam param;
@@ -831,11 +782,12 @@ static void launch_title_uri(const char *title_id) {
     param.crash_report = 0;
     param.check_flag = 0;
 
-    sceLncUtilInitialize();
+    int init_rc = sceLncUtilInitialize();
     uint32_t app_id = sceLncUtilLaunchApp(title_id, NULL, &param);
     sceLncUtilTerminate();
 
-    run_log("launch title=%s uid=%d app_id=0x%08x", title_id, uid, app_id);
+    run_log("launch title=%s uid=%d init_rc=0x%08x app_id=0x%08x",
+            title_id, uid, (uint32_t)init_rc, app_id);
     if ((int32_t)app_id <= 0) {
         vmch_notify("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
     }
@@ -971,10 +923,11 @@ int main(void) {
         if (!is_safe_filename(line))
             continue;
 
-        /* Prevent duplicate kstuff.elf inside a single profile without blocking
+        /* Prevent duplicate kstuff*.elf inside a single profile without blocking
          * subsequent daemons (OnionHEN.elf, ps5debug-NG.elf, pldmgr.elf). */
-        if (kstuff_sent && str_ieq(line, "kstuff.elf")) {
-            run_log("skip duplicate kstuff.elf");
+        int is_kstuff = is_kstuff_name(line);
+        if (kstuff_sent && is_kstuff) {
+            run_log("skip duplicate %s", line);
             continue;
         }
 
@@ -982,7 +935,6 @@ int main(void) {
         snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, line);
 
         int is_onion = str_ieq(line, "OnionHEN.elf");
-        int is_kstuff = str_ieq(line, "kstuff.elf");
         int retries = is_onion ? 3 : 2;
 
         run_log("send start %s (retries=%d)", line, retries);
@@ -1002,8 +954,8 @@ int main(void) {
         } else {
             fail_count++;
             if (is_kstuff) {
-                run_log("abort chain: kstuff.elf failed (rc=%d)", rc);
-                vmch_notify("Vice Machine: fallo kstuff.elf (rc=%d) — cadena detenida", rc);
+                run_log("abort chain: %s failed (rc=%d)", line, rc);
+                vmch_notify("Vice Machine: fallo %s (rc=%d) — cadena detenida", line, rc);
                 aborted = 1;
                 break;
             }
@@ -1014,8 +966,8 @@ int main(void) {
     }
     fclose(pf);
 
-    run_log("summary ok=%d fail=%d aborted=%d no_auto_launch=%d",
-            ok_count, fail_count, aborted, no_auto_launch);
+    run_log("summary ok=%d fail=%d aborted=%d post_aborted=%d no_auto_launch=%d",
+            ok_count, fail_count, aborted, post_aborted, no_auto_launch);
 
     if (!aborted) {
         if (fail_count == 0 && !post_aborted) {
@@ -1038,5 +990,5 @@ int main(void) {
     }
 
     run_log_close();
-    return (fail_count == 0 && !aborted) ? 0 : 1;
+    return (fail_count == 0 && !aborted && !post_aborted) ? 0 : 1;
 }

@@ -2,6 +2,13 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.3.2] — 2026-12-27
+### Stability & Optimization
+- **Cold-boot WebKit OOM mitigation:** `autoloader.js` now loads and runs `relapse.js` first, frees the exploit string, and only then fetches `autoload.js` and `vice-runner.elf`; `app.js` exposes `patchRunnerSlot` directly (no extra `Response` copy), lowers DualSense polling from `rAF` 60/120 Hz to 20 Hz `setInterval`, trims `MutationObserver`, and `gen_icons.py`/`Makefile` bundle a true `128×128` `brand-icon.png` (~16× less RGBA RAM).
+- **Native runner & installer hardening:** Shared `vmch_proc.h` (`KERN_PROC_ALL` helper), wildcard `kstuff*.elf` guards, expanded warm-session process detection (`ps5debug`/`vicetuner`/`vicefx`), strict `auto_launch_title` validation, flexible `v=1` token parsing + non-zero exit code on `@wait-vicefx` timeout, `GetInitialUser` fallback, bounded installer `SIGKILL` loop, no wildcard CORS on mutating routes, `/logs` thread-pool reservation, and parameterized `VMCH_MAX_CACHE_FW`.
+- **`vice-sync` upgrades:** Added `--discover` (`:2121` parallel `/24` scan + `~/.vice-machine/last_host` cache), `--verify-upload` (SHA-256 read-back + mandatory `SIZE` verification), strict FTP transport error propagation during backup, `list_dir` caching, and dynamic preset discovery.
+- **CI automation:** Pinned PS5 Payload SDK (`v0.50` + SHA-256) with `actions/cache`, added `tools/test_vice_sync.py` + `tools/update_pldmgr_manifest.py` checks, and automatic `pldmgr/payloads.json` updates on stable `v*` release tags.
+
 ## [0.3.1] — 2026-12-26
 ### Fixed & Added
 - **`# @launch-now` and `# @wait-vicefx` profile directives** in `vice_runner.c`: launches GTA VI (`PPSA38500`) *before* `ps5debug-NG.elf` and `LeonidaLoader_v0.7.1.elf`, eliminating both the 25-second port-744 delay and the `0x8f6b000` code-padding collision so ViceFX + Leonida load cleanly on the first boot.
