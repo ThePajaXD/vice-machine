@@ -44,24 +44,28 @@ jobs:
           sudo ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
           echo "LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config" >> "$GITHUB_ENV"
 
-      - name: Restore cached PS5 Payload SDK
+      - name: Prepare /opt/ps5-payload-sdk directory
+        run: |
+          sudo mkdir -p /opt/ps5-payload-sdk
+          sudo chown -R "$(id -u):$(id -g)" /opt/ps5-payload-sdk
+
+      - name: Restore cached PS5 Payload SDK & static libmicrohttpd
         id: cache-sdk
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ps5-payload-sdk
-          key: ps5-payload-sdk-${{ env.PS5_SDK_TAG }}-${{ env.PS5_SDK_SHA256 }}
+          path: /opt/ps5-payload-sdk
+          key: ps5-sdk-${{ runner.os }}-${{ env.PS5_SDK_TAG }}-${{ env.PS5_SDK_SHA256 }}-mhd-${{ hashFiles('webkit-installer/tools/download_deps.sh') }}
 
       - name: Install pinned PS5 Payload SDK
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SDK_DIR="${{ runner.temp }}/ps5-payload-sdk"
+          SDK_DIR="/opt/ps5-payload-sdk"
           if [ ! -x "$SDK_DIR/bin/prospero-clang" ]; then
             SDK_URL="https://github.com/ps5-payload-dev/sdk/releases/download/${PS5_SDK_TAG}/ps5-payload-sdk.zip"
             curl -fsSL -o "$RUNNER_TEMP/ps5-payload-sdk.zip" "$SDK_URL"
             echo "${PS5_SDK_SHA256}  $RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum -c -
-            rm -rf "$SDK_DIR"
-            unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d "$RUNNER_TEMP"
+            unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d /opt
             rm -f "$RUNNER_TEMP/ps5-payload-sdk.zip"
           fi
           echo "PS5_PAYLOAD_SDK=$SDK_DIR" >> "$GITHUB_ENV"
@@ -75,17 +79,13 @@ jobs:
           chmod +x webkit-installer/tools/download_deps.sh
           ./webkit-installer/tools/download_deps.sh
 
-      - name: Restore cached static libmicrohttpd
-        id: cache-mhd
-        uses: actions/cache@v4
-        with:
-          path: webkit-installer/third_party/libmicrohttpd
-          key: libmicrohttpd-${{ runner.os }}-${{ env.PS5_SDK_TAG }}-${{ hashFiles('webkit-installer/tools/download_deps.sh') }}
-
       - name: Build static libmicrohttpd for PS5 SDK
-        if: steps.cache-mhd.outputs.cache-hit != 'true'
         run: |
-          bash webkit-installer/build/upstream/ps5-webkit-remote-loader/build_deps.sh
+          if [ ! -f /opt/ps5-payload-sdk/target/lib/libmicrohttpd.a ]; then
+            bash webkit-installer/build/upstream/ps5-webkit-remote-loader/build_deps.sh
+          else
+            echo "Using cached /opt/ps5-payload-sdk/target/lib/libmicrohttpd.a"
+          fi
 
       - name: Build ViceMachine_WebKit ELF, PC Host, and run tests
         run: |
