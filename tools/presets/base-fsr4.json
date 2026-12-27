@@ -34,7 +34,8 @@
         "antilag",
         "patch-qualitylock",
         "patch-weather-story",
-        "patch-noblur"
+        "patch-noblur",
+        "nodbgwait"
       ]
     }
   },
@@ -64,7 +65,8 @@
     "/data/viceFx/ps5-fg-antilag",
     "/data/viceFx/ps5-fg-patch-qualitylock",
     "/data/viceFx/ps5-fg-patch-weather-story",
-    "/data/viceFx/ps5-fg-patch-noblur"
+    "/data/viceFx/ps5-fg-patch-noblur",
+    "/data/viceFx/ps5-fg-nodbgwait"
   ],
   "remove_dirs": [
     "/data/viceFx/ps5-fg-gens1",

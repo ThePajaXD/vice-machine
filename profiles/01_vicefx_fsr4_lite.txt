@@ -38,6 +38,7 @@
 # @mkdir /data/viceFx/ps5-fg-patch-qualitylock
 # @mkdir /data/viceFx/ps5-fg-patch-weather-story
 # @mkdir /data/viceFx/ps5-fg-patch-noblur
+# @mkdir /data/viceFx/ps5-fg-nodbgwait
 ftpsrv.elf
 !5000
 kstuff.elf
