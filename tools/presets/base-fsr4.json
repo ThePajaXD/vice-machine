@@ -18,6 +18,11 @@
         "patch-fps-full",
         "f5-nodyn",
         "upscaler-fsr4",
+        "fsr4-skip-taa",
+        "nouimask",
+        "f4t-off",
+        "fsr4-nots",
+        "norstat",
         "profile-1080",
         "upscale-keep",
         "antilag",
@@ -35,6 +40,11 @@
     "/data/viceFx/ps5-fg-f5-nodyn",
     "/data/viceFx/ps5-fg-upscaler-taa",
     "/data/viceFx/ps5-fg-upscaler-fsr4",
+    "/data/viceFx/ps5-fg-fsr4-skip-taa",
+    "/data/viceFx/ps5-fg-nouimask",
+    "/data/viceFx/ps5-fg-f4t-off",
+    "/data/viceFx/ps5-fsr4-nots",
+    "/data/viceFx/ps5-fg-norstat",
     "/data/viceFx/ps5-fg-profile-1080",
     "/data/viceFx/ps5-fg-upscale-keep",
     "/data/viceFx/ps5-fg-antilag",
@@ -47,6 +57,9 @@
     "/data/viceFx/ps5-fg-gens2",
     "/data/viceFx/ps5-fg-menukey-l3r3",
     "/data/viceFx/ps5-fg-menukey-l3r3-hold",
-    "/data/viceFx/ps5-fg-codemem-on"
+    "/data/viceFx/ps5-fg-codemem-on",
+    "/data/viceFx/ps5-fg-tclight",
+    "/data/viceFx/ps5-fg-fsr3",
+    "/data/viceFx/ps5-fg-huddetect"
   ]
 }

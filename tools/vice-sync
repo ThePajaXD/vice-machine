@@ -884,7 +884,7 @@ def fetch_ps5_status(client) -> dict:
             subdirs = []
     flags = sorted(
         d for d in subdirs
-        if d.startswith("ps5-fg-") and d not in ("ps5-fg-lang",)
+        if (d.startswith("ps5-fg-") or d.startswith("ps5-fsr4-")) and d not in ("ps5-fg-lang",)
     )
     status["vicefx_flags"] = flags
     warnings = []
