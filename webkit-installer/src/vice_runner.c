@@ -51,6 +51,8 @@
 #define VMCH_RETRY_BACKOFF_US 1500000
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
 #define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
+#define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
+#define VMCH_PS5DEBUG_PORT 744
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -65,6 +67,7 @@ static uint8_t g_stream_buf[VMCH_STREAM_CHUNK];
 static FILE *g_log_fp = NULL;
 static uint64_t g_start_ms = 0;
 static time_t g_vfx_before_mtime = 0;
+static time_t g_vfx_ok_before_mtime = 0;
 static char g_vfx_before_snap[256] = {0};
 static int g_vfx_snap_taken = 0;
 
@@ -803,8 +806,19 @@ static int read_vfx_status_snap(time_t *out_mtime, char *out_buf, size_t out_len
     return 1;
 }
 
+static int read_vfx_ok_mtime(time_t *out_mtime) {
+    struct stat st;
+    if (stat(VMCH_VFX_OK_PATH, &st) != 0) {
+        if (out_mtime) *out_mtime = 0;
+        return 0;
+    }
+    if (out_mtime) *out_mtime = st.st_mtime;
+    return 1;
+}
+
 static void snapshot_vfx_status(void) {
     read_vfx_status_snap(&g_vfx_before_mtime, g_vfx_before_snap, sizeof(g_vfx_before_snap));
+    read_vfx_ok_mtime(&g_vfx_ok_before_mtime);
     g_vfx_snap_taken = 1;
 }
 
@@ -820,16 +834,17 @@ static int has_vfx_v1_token(const char *buf) {
     return 0;
 }
 
-/* Wait until ViceFX writes a fresh ps5-fg-status.txt (confirming module.img
- * already claimed 0x8f6b000 and entered the game world) before injecting
- * post-launch payloads like ps5debug-NG.elf and LeonidaLoader_v0.7.1.elf. */
+/* Wait until ViceFX confirms module_start finished claiming 0x8f6b000 — either
+ * via fresh ps5-fg-status.txt (world/upscaler active) OR fresh ps5-lsfg-ok.txt
+ * (module loaded even while game is still on title/menu screen) — before
+ * injecting post-launch payloads like ps5debug-NG.elf and LeonidaLoader. */
 static int wait_for_vicefx_ready(int timeout_sec) {
     if (timeout_sec < 5) timeout_sec = 5;
     if (timeout_sec > 300) timeout_sec = 300;
     if (!g_vfx_snap_taken) snapshot_vfx_status();
 
-    run_log("wait-vicefx start timeout=%ds before_mtime=%lld",
-            timeout_sec, (long long)g_vfx_before_mtime);
+    run_log("wait-vicefx start timeout=%ds before_status_mtime=%lld before_ok_mtime=%lld",
+            timeout_sec, (long long)g_vfx_before_mtime, (long long)g_vfx_ok_before_mtime);
     uint64_t deadline = mono_ms() + (uint64_t)timeout_sec * 1000ULL;
     char cur_buf[256];
     cur_buf[0] = '\0';
@@ -839,10 +854,18 @@ static int wait_for_vicefx_ready(int timeout_sec) {
             int changed = (cur_mtime != g_vfx_before_mtime) ||
                           (strcmp(cur_buf, g_vfx_before_snap) != 0);
             if (changed && has_vfx_v1_token(cur_buf)) {
-                run_log("wait-vicefx ready mtime=%lld (settling 2s)", (long long)cur_mtime);
+                run_log("wait-vicefx ready via status mtime=%lld (settling 2s)",
+                        (long long)cur_mtime);
                 usleep(2000000);
                 return 0;
             }
+        }
+        time_t ok_mtime = 0;
+        if (read_vfx_ok_mtime(&ok_mtime) && ok_mtime != g_vfx_ok_before_mtime) {
+            run_log("wait-vicefx ready via ps5-lsfg-ok mtime=%lld (settling 4s)",
+                    (long long)ok_mtime);
+            usleep(4000000);
+            return 0;
         }
         usleep(500000);
     }
@@ -999,21 +1022,24 @@ int main(void) {
             return 1;
         }
         /* Guard against 0x8f6b000 collision right after ACTION:RESTART_GAME:
-         * if a BigApp + ViceFX auto-loader are active but ps5-fg-status.txt is
-         * missing or stale (>30s), briefly wait for ViceFX to settle first. */
+         * ViceFX is considered ready if ps5-fg-status.txt is fresh (<=30s) OR
+         * ps5-lsfg-ok.txt was written after ps5-fg-auto.pid (module loaded on title screen). */
         struct stat vfx_pid_st;
         if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 &&
             stat("/data/viceFx/ps5-fg-auto.pid", &vfx_pid_st) == 0) {
             time_t vfx_mtime = 0;
+            time_t ok_mtime = 0;
             char st_buf[256];
             int have_st = read_vfx_status_snap(&vfx_mtime, st_buf, sizeof(st_buf));
+            int have_ok = read_vfx_ok_mtime(&ok_mtime);
             time_t now_s = time(NULL);
-            int live_ok = have_st && has_vfx_v1_token(st_buf) &&
-                          (now_s <= 0 || (now_s - vfx_mtime) <= 30);
-            if (!live_ok) {
+            int status_live = have_st && has_vfx_v1_token(st_buf) &&
+                              (now_s <= 0 || (now_s - vfx_mtime) <= 30);
+            int module_loaded = have_ok && (ok_mtime >= vfx_pid_st.st_mtime);
+            if (!status_live && !module_loaded) {
                 snapshot_vfx_status();
-                run_log("action=LEONIDA waiting for ViceFX settle (have=%d age=%llds)",
-                        have_st, (long long)(now_s - vfx_mtime));
+                run_log("action=LEONIDA waiting for ViceFX settle (have_st=%d have_ok=%d age=%llds)",
+                        have_st, have_ok, (long long)(now_s - vfx_mtime));
                 vmch_notify("Vice Machine: esperando ViceFX antes de Leonida...");
                 if (wait_for_vicefx_ready(30) != 0) {
                     run_log("action=LEONIDA abort: ViceFX not ready after 30s");
@@ -1021,6 +1047,21 @@ int main(void) {
                     run_log_close();
                     return 1;
                 }
+            }
+        }
+        /* Ensure ps5debug-NG (:744) is running so Leonida code toggles work even
+         * if a prior post-launch step was skipped. */
+        if (!tcp_port_open(VMCH_PS5DEBUG_PORT)) {
+            char dbg_path[320];
+            snprintf(dbg_path, sizeof(dbg_path), "%s/payloads/ps5debug-NG.elf", VMCH_DATA_DIR);
+            if (validate_elf_header_file(dbg_path) == 0) {
+                size_t dbg_sent = 0;
+                int dbg_err = 0;
+                int dbg_rc = send_elf_file(dbg_path, 2, &dbg_sent, &dbg_err);
+                run_log("action=LEONIDA auto-ps5debug rc=%d bytes=%zu errno=%d",
+                        dbg_rc, dbg_sent, dbg_err);
+                if (dbg_rc == 0)
+                    usleep(1000000);
             }
         }
         char path[320];

@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.4.3] — 2026-12-27
+### Fixes
+- **Dual-signal `@wait-vicefx` & `ACTION:LEONIDA` readiness (`vice_runner.c`):** Detects ViceFX module completion via either fresh `/data/viceFx/ps5-fg-status.txt` (world active) OR fresh `/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt` (`module_start` finished claiming `0x8f6b000` even while GTA VI is still on the title/menu screen or after a retry launch), eliminating false 180 s timeouts that skipped `ps5debug-NG.elf` and `# @leonida`.
+- **`ACTION:LEONIDA` auto-`ps5debug-NG` recovery:** Automatically loads `ps5debug-NG.elf` (+1 s settle) if port `:744` is closed before injecting Leonida.
+
 ## [0.4.2] — 2026-12-27
 ### Safety & Telemetry Polish
 - **`ACTION:LEONIDA` ViceFX settle guard (`vice_runner.c`):** When a BigApp and `/data/viceFx/ps5-fg-auto.pid` are active but `ps5-fg-status.txt` is missing or stale (>30 s, e.g. right after `ACTION:RESTART_GAME` with `ps5-fg-nodbgwait`), waits up to 30 s for ViceFX to finish claiming `0x8f6b000` before injecting Leonida (0 ms delay when already live in-world).

@@ -55,6 +55,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "kstuff_sent")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "is_kstuff_name")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "has_vfx_v1_token")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_VFX_OK_PATH")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PS5DEBUG_PORT")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "preflight_check_profile")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_leonida_elf")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "ACTION:RESTART_GAME")
