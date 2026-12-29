@@ -67,6 +67,10 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "preflight_check_profile")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_payload_path")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PLDMGR_PAYLOADS_DIR")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_FAN_SET_AUTOSERVO")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "start_fan_watchdog")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "parse_if_fw_directive")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "get_fw_decimal")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_leonida_elf")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "ACTION:RESTART_GAME")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceSystemServiceKillApp")
@@ -132,7 +136,9 @@ def main():
     assert cfg["countdown_sec"] == 2
     assert cfg["auto_launch_delay_sec"] == 0
     assert cfg["auto_launch_title"] == "PPSA38500"
-    assert cfg["leonida_elf"] == "LeonidaLoader_v0.7.1.elf"
+    assert cfg["leonida_elf"] == "LeonidaLoader_v0.8.elf"
+    assert cfg["fan_target_c"] == 70
+    assert cfg["skip_hen"] is False
     assert cfg["data_dir"] == "/data/vice_machine"
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
     sources = json.loads(open(os.path.join(profiles_dir, "defaults", "payload_sources.json"), encoding="utf-8").read())

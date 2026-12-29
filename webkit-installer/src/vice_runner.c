@@ -20,13 +20,16 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <ps5/kernel.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <time.h>
@@ -54,6 +57,15 @@
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
 #define VMCH_PS5DEBUG_PORT 744
+#define VMCH_FAN_DEVICE "/dev/icc_fan"
+#define VMCH_FAN_OPEN_FLAGS 0x10002
+#define VMCH_FAN_GET_AUTOSERVO 0xC01C8F08UL
+#define VMCH_FAN_SET_AUTOSERVO 0xC01C8F07UL
+#define VMCH_FAN_CONFIG_SIZE 28
+#define VMCH_FAN_DAEMON_NAME "vmch_fan"
+#define VMCH_FAN_MIN_C 55
+#define VMCH_FAN_MAX_C 85
+#define VMCH_FAN_DEFAULT_C 70
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -181,6 +193,165 @@ static int is_kstuff_name(const char *name) {
 
 static int is_critical_elf(const char *name) {
     return str_ieq(name, "ftpsrv.elf") || is_kstuff_name(name) || str_ieq(name, "OnionHEN.elf");
+}
+
+static int is_hen_elf(const char *name) {
+    if (!name)
+        return 0;
+    return str_ieq(name, "OnionHEN.elf") ||
+           (strlen(name) >= 12 &&
+            tolower((unsigned char)name[0]) == 'o' &&
+            tolower((unsigned char)name[1]) == 'n' &&
+            tolower((unsigned char)name[2]) == 'i' &&
+            tolower((unsigned char)name[3]) == 'o' &&
+            tolower((unsigned char)name[4]) == 'n' &&
+            tolower((unsigned char)name[5]) == 'h' &&
+            tolower((unsigned char)name[6]) == 'e' &&
+            tolower((unsigned char)name[7]) == 'n');
+}
+
+/* Decode PS5 BCD firmware version from kernel_get_fw_version() (e.g. 0x13600007 -> 1360). */
+static int get_fw_decimal(void) {
+    uint32_t raw = kernel_get_fw_version();
+    uint32_t bcd = (raw >> 16) & 0xffffu;
+    int major = (int)(((bcd >> 12) & 0xfu) * 10u + ((bcd >> 8) & 0xfu));
+    int minor = (int)(((bcd >> 4) & 0xfu) * 10u + (bcd & 0xfu));
+    return major * 100 + minor;
+}
+
+/* Parse '# @if-fw <=13.60 payload.elf' or '# @if-fw >=14.00 payload.elf'.
+ * Returns 1 if line is an @if-fw directive; sets *out_match=1 and fills out_elf when active. */
+static int parse_if_fw_directive(const char *line, int fw_dec, int *out_match,
+                                 char *out_elf, size_t out_len) {
+    if (out_match) *out_match = 0;
+    if (out_elf && out_len > 0) out_elf[0] = '\0';
+    if (!line || line[0] != '#')
+        return 0;
+    const char *p = line + 1;
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (strncmp(p, "@if-fw", 6) != 0 || !isspace((unsigned char)p[6]))
+        return 0;
+    p += 6;
+    while (*p && isspace((unsigned char)*p)) p++;
+
+    int op = 0; /* 1: <=, 2: >=, 3: <, 4: >, 5: == */
+    if (p[0] == '<' && p[1] == '=') { op = 1; p += 2; }
+    else if (p[0] == '>' && p[1] == '=') { op = 2; p += 2; }
+    else if (p[0] == '<') { op = 3; p += 1; }
+    else if (p[0] == '>') { op = 4; p += 1; }
+    else if (p[0] == '=' && p[1] == '=') { op = 5; p += 2; }
+    else return 1;
+
+    while (*p && isspace((unsigned char)*p)) p++;
+    int maj = 0, min = 0;
+    if (!isdigit((unsigned char)*p))
+        return 1;
+    while (isdigit((unsigned char)*p)) { maj = maj * 10 + (*p - '0'); p++; }
+    if (*p == '.') {
+        p++;
+        int digits = 0;
+        while (isdigit((unsigned char)*p) && digits < 2) {
+            min = min * 10 + (*p - '0');
+            p++;
+            digits++;
+        }
+        if (digits == 1) min *= 10;
+        while (isdigit((unsigned char)*p)) p++;
+    }
+    int target_fw = maj * 100 + min;
+
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (!*p)
+        return 1;
+
+    int cond = 0;
+    if (fw_dec > 0) {
+        if (op == 1) cond = (fw_dec <= target_fw);
+        else if (op == 2) cond = (fw_dec >= target_fw);
+        else if (op == 3) cond = (fw_dec < target_fw);
+        else if (op == 4) cond = (fw_dec > target_fw);
+        else if (op == 5) cond = (fw_dec == target_fw);
+    }
+    if (out_match) *out_match = cond;
+    if (cond && out_elf && out_len > 0) {
+        size_t i = 0;
+        while (*p && !isspace((unsigned char)*p) && i + 1 < out_len)
+            out_elf[i++] = *p++;
+        out_elf[i] = '\0';
+    }
+    return 1;
+}
+
+/* Native PS5 hardware fan target via /dev/icc_fan (keeps console <= 70 C even
+ * without OnionHEN). Reads 28-byte autoservo config, updates byte [5], writes,
+ * and verifies readback. */
+static int apply_fan_target_once(int target_c, int *out_prev_c, int *out_verified_c) {
+    if (out_prev_c) *out_prev_c = -1;
+    if (out_verified_c) *out_verified_c = -1;
+    if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
+        return 0;
+
+    int fd = open(VMCH_FAN_DEVICE, VMCH_FAN_OPEN_FLAGS);
+    if (fd < 0)
+        return -1;
+
+    uint8_t cfg[VMCH_FAN_CONFIG_SIZE];
+    memset(cfg, 0, sizeof(cfg));
+    if (ioctl(fd, VMCH_FAN_GET_AUTOSERVO, cfg) != 0) {
+        close(fd);
+        return -2;
+    }
+    if (out_prev_c) *out_prev_c = (int)cfg[5];
+
+    if ((int)cfg[5] == target_c) {
+        if (out_verified_c) *out_verified_c = target_c;
+        close(fd);
+        return 0;
+    }
+
+    cfg[5] = (uint8_t)target_c;
+    if (ioctl(fd, VMCH_FAN_SET_AUTOSERVO, cfg) != 0) {
+        close(fd);
+        return -3;
+    }
+
+    uint8_t check[VMCH_FAN_CONFIG_SIZE];
+    memset(check, 0, sizeof(check));
+    int ok = (ioctl(fd, VMCH_FAN_GET_AUTOSERVO, check) == 0 && (int)check[5] == target_c);
+    if (out_verified_c) *out_verified_c = (int)check[5];
+    close(fd);
+    return ok ? 0 : -4;
+}
+
+/* Lightweight self-deduplicating 5-second watchdog daemon that keeps /dev/icc_fan
+ * locked at target_c if PS5 SysCore resets the autoservo target on game launch. */
+static void start_fan_watchdog(int target_c) {
+    if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
+        return;
+
+    for (int i = 0; i < 4; i++) {
+        pid_t old = vmch_proc_find_exact(VMCH_FAN_DAEMON_NAME);
+        if (old <= 0 || old == getpid())
+            break;
+        kill(old, SIGKILL);
+        usleep(100000);
+    }
+
+    pid_t pid = fork();
+    if (pid != 0)
+        return;
+
+    setsid();
+#ifdef SYS_thr_set_name
+    syscall(SYS_thr_set_name, -1, VMCH_FAN_DAEMON_NAME);
+#endif
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+
+    for (;;) {
+        apply_fan_target_once(target_c, NULL, NULL);
+        sleep(5);
+    }
 }
 
 static int is_leonida_loader_name(const char *name) {
@@ -739,14 +910,39 @@ static int extract_json_int(const char *json, const char *key, int fallback) {
     return atoi(p);
 }
 
+static int extract_json_bool(const char *json, const char *key, int fallback) {
+    char pattern[96];
+    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    const char *p = strstr(json, pattern);
+    if (!p)
+        return fallback;
+    p = strchr(p + strlen(pattern), ':');
+    if (!p)
+        return fallback;
+    p++;
+    while (*p && isspace((unsigned char)*p))
+        p++;
+    if (strncmp(p, "true", 4) == 0)
+        return 1;
+    if (strncmp(p, "false", 5) == 0)
+        return 0;
+    if (isdigit((unsigned char)*p))
+        return atoi(p) != 0;
+    return fallback;
+}
+
 static void load_config(char *default_profile, size_t prof_len,
                         char *launch_title, size_t title_len,
                         char *leonida_elf, size_t leonida_len,
-                        int *launch_delay_sec) {
+                        int *launch_delay_sec,
+                        int *fan_target_c,
+                        int *skip_hen) {
     snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
     snprintf(launch_title, title_len, "PPSA38500");
-    snprintf(leonida_elf, leonida_len, "LeonidaLoader_v0.7.1.elf");
+    snprintf(leonida_elf, leonida_len, "LeonidaLoader_v0.8.elf");
     *launch_delay_sec = 0;
+    if (fan_target_c) *fan_target_c = VMCH_FAN_DEFAULT_C;
+    if (skip_hen) *skip_hen = 0;
 
     char cfg_path[256];
     snprintf(cfg_path, sizeof(cfg_path), "%s/config.json", VMCH_DATA_DIR);
@@ -772,6 +968,15 @@ static void load_config(char *default_profile, size_t prof_len,
     int delay = extract_json_int(buf, "auto_launch_delay_sec", *launch_delay_sec);
     if (delay >= 0 && delay <= 30) {
         *launch_delay_sec = delay;
+    }
+    if (fan_target_c) {
+        int ft = extract_json_int(buf, "fan_target_c", VMCH_FAN_DEFAULT_C);
+        if (ft == 0 || (ft >= VMCH_FAN_MIN_C && ft <= VMCH_FAN_MAX_C)) {
+            *fan_target_c = ft;
+        }
+    }
+    if (skip_hen) {
+        *skip_hen = extract_json_bool(buf, "skip_hen", 0);
     }
 }
 
@@ -1157,6 +1362,7 @@ static int is_leonida_directive(const char *line) {
  * aborts immediately if any critical ELF (ftpsrv, kstuff*, OnionHEN) is missing
  * or corrupt; warns on missing optional ELFs so the chain can skip them cleanly. */
 static int preflight_check_profile(const char *profile_path, const char *configured_leonida,
+                                   int fw_dec, int skip_hen,
                                    char *bad_crit_out, size_t bad_crit_len,
                                    int *out_missing_opt) {
     if (bad_crit_out && bad_crit_len > 0) bad_crit_out[0] = '\0';
@@ -1181,27 +1387,39 @@ static int preflight_check_profile(const char *profile_path, const char *configu
             }
             continue;
         }
-        if (line[0] == '#')
+        char cond_elf[128];
+        int cond_match = 0;
+        const char *check_name = line;
+        if (parse_if_fw_directive(line, fw_dec, &cond_match, cond_elf, sizeof(cond_elf))) {
+            if (!cond_match || !cond_elf[0])
+                continue;
+            check_name = cond_elf;
+        } else if (line[0] == '#') {
             continue;
-        if (!is_safe_filename(line))
+        }
+        if (!is_safe_filename(check_name))
             continue;
+        if (skip_hen && is_hen_elf(check_name)) {
+            run_log_fast("preflight skip_hen=%s", check_name);
+            continue;
+        }
 
         int from_pldmgr = 0;
-        int ok = resolve_payload_path(line, elf_path, sizeof(elf_path),
+        int ok = resolve_payload_path(check_name, elf_path, sizeof(elf_path),
                                       elf_name, sizeof(elf_name), &from_pldmgr);
         if (!ok) {
-            if (is_critical_elf(line)) {
-                run_log("preflight abort critical=%s", line);
+            if (is_critical_elf(check_name) && !(skip_hen && is_hen_elf(check_name))) {
+                run_log("preflight abort critical=%s", check_name);
                 if (bad_crit_out && bad_crit_len > 0) {
-                    snprintf(bad_crit_out, bad_crit_len, "%s", line);
+                    snprintf(bad_crit_out, bad_crit_len, "%s", check_name);
                 }
                 fclose(pf);
                 return -2;
             }
-            run_log_fast("preflight warn optional=%s", line);
+            run_log_fast("preflight warn optional=%s", check_name);
             if (out_missing_opt) (*out_missing_opt)++;
         } else if (from_pldmgr) {
-            run_log_fast("preflight fallback pldmgr %s -> %s", line, elf_path);
+            run_log_fast("preflight fallback pldmgr %s -> %s", check_name, elf_path);
         }
     }
 
@@ -1216,16 +1434,21 @@ int main(void) {
     char default_profile[128];
     char launch_title[64];
     char leonida_elf[128];
-    int launch_delay_sec = 2;
+    int launch_delay_sec = 0;
+    int fan_target_c = VMCH_FAN_DEFAULT_C;
+    int skip_hen = 0;
+    int fw_dec = get_fw_decimal();
     load_config(default_profile, sizeof(default_profile),
                 launch_title, sizeof(launch_title),
                 leonida_elf, sizeof(leonida_elf),
-                &launch_delay_sec);
+                &launch_delay_sec, &fan_target_c, &skip_hen);
 
     char slot_val[96];
     read_slot_value(slot_val, sizeof(slot_val));
-    run_log("start version=%s slot=%s default=%s title=%s leonida=%s delay=%ds",
-            VMCH_VERSION, slot_val, default_profile, launch_title, leonida_elf, launch_delay_sec);
+    run_log("start version=%s fw=%d.%02d slot=%s default=%s title=%s leonida=%s delay=%ds fan=%dC skip_hen=%d",
+            VMCH_VERSION, fw_dec / 100, fw_dec % 100,
+            slot_val, default_profile, launch_title, leonida_elf,
+            launch_delay_sec, fan_target_c, skip_hen);
 
     /* Fast path: on-demand warm-boot actions skip warm-session probe. */
     if (strcmp(slot_val, "ACTION:LEONIDA") == 0) {
@@ -1368,12 +1591,19 @@ int main(void) {
     /* Pre-flight validation before running any ELF in the chain */
     char bad_crit[128] = {0};
     int missing_opt = 0;
-    if (preflight_check_profile(profile_path, leonida_elf,
+    if (preflight_check_profile(profile_path, leonida_elf, fw_dec, skip_hen,
                                 bad_crit, sizeof(bad_crit), &missing_opt) != 0) {
         vmch_notify("Vice Machine: falta/corrupto %s\nRevisa %s/payloads/", bad_crit, VMCH_DATA_DIR);
         dismiss_webkit_to_home();
         run_log_close();
         return 1;
+    }
+
+    if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
+        int prev_c = -1, ver_c = -1;
+        int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
+        run_log("fan_target init target=%dC prev=%dC verified=%dC rc=%d",
+                fan_target_c, prev_c, ver_c, frc);
     }
 
     pf = fopen(profile_path, "r");
@@ -1410,8 +1640,11 @@ int main(void) {
 
         char elf_path[448] = {0};
         char resolved_elf[128] = {0};
+        char cond_elf[128] = {0};
+        const char *req_name = line;
         const char *target_elf = line;
         int from_pldmgr = 0;
+        int cond_match = 0;
         if (is_leonida_directive(line)) {
             if (!resolve_leonida_elf(leonida_elf, elf_path, sizeof(elf_path),
                                      resolved_elf, sizeof(resolved_elf))) {
@@ -1419,7 +1652,33 @@ int main(void) {
                 skip_count++;
                 continue;
             }
+            req_name = resolved_elf;
             target_elf = resolved_elf;
+        } else if (parse_if_fw_directive(line, fw_dec, &cond_match, cond_elf, sizeof(cond_elf))) {
+            if (!cond_match || !cond_elf[0])
+                continue;
+            req_name = cond_elf;
+            if (skip_hen && is_hen_elf(req_name)) {
+                run_log_fast("skip_hen %s", req_name);
+                skip_count++;
+                continue;
+            }
+            if (!resolve_payload_path(req_name, elf_path, sizeof(elf_path),
+                                      resolved_elf, sizeof(resolved_elf), &from_pldmgr)) {
+                if (is_critical_elf(req_name)) {
+                    run_log("abort chain: critical missing %s", req_name);
+                    vmch_notify("Vice Machine: falta %s", req_name);
+                    aborted = 1;
+                    break;
+                }
+                run_log_fast("skip optional invalid/missing %s", req_name);
+                skip_count++;
+                continue;
+            }
+            if (from_pldmgr) {
+                run_log_fast("fallback pldmgr %s -> %s", req_name, elf_path);
+            }
+            target_elf = resolved_elf[0] ? resolved_elf : req_name;
         } else if (line[0] == '#') {
             handle_profile_directive(line, &no_auto_launch, &launched_early,
                                      &post_aborted, launch_title, sizeof(launch_title));
@@ -1436,6 +1695,11 @@ int main(void) {
         } else if (!is_safe_filename(line)) {
             continue;
         } else {
+            if (skip_hen && is_hen_elf(line)) {
+                run_log_fast("skip_hen %s", line);
+                skip_count++;
+                continue;
+            }
             if (!resolve_payload_path(line, elf_path, sizeof(elf_path),
                                       resolved_elf, sizeof(resolved_elf), &from_pldmgr)) {
                 if (is_critical_elf(line)) {
@@ -1462,8 +1726,8 @@ int main(void) {
             continue;
         }
 
-        int is_crit = is_critical_elf(line) || is_critical_elf(target_elf);
-        int is_onion = str_ieq(line, "OnionHEN.elf") || str_istarts_with(target_elf, "onionhen");
+        int is_crit = is_critical_elf(req_name) || is_critical_elf(target_elf);
+        int is_onion = is_hen_elf(req_name) || is_hen_elf(target_elf);
         int retries = is_onion ? 3 : 2;
 
         if (is_crit) {
@@ -1524,6 +1788,14 @@ int main(void) {
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
             launch_title_uri(launch_title);
+        }
+
+        if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
+            int prev_c = -1, ver_c = -1;
+            int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
+            run_log("fan_target post target=%dC prev=%dC verified=%dC rc=%d (starting watchdog)",
+                    fan_target_c, prev_c, ver_c, frc);
+            start_fan_watchdog(fan_target_c);
         }
     }
 
