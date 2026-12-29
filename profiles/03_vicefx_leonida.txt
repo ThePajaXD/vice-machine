@@ -1,6 +1,6 @@
-# Vice Machine (VMCH00001) — Profile 03: ViceFX FSR4 Lite (120Hz, sin FG) + Leonida v0.7.1
+# Vice Machine (VMCH00001) — Profile 03: ViceFX FSR4 Lite (120Hz, sin FG) + Leonida v0.8
 # Launches GTA VI BEFORE ps5debug-NG/Leonida so ViceFX claims 0x8f6b000 cleanly with zero 25s delay,
-# then waits for ViceFX to enter the world (@wait-vicefx) before injecting ps5debug-NG + Leonida.
+# then waits for ViceFX live 3D + FSR4 compile (@wait-vicefx) before injecting ps5debug-NG + Leonida.
 # @rmdir /data/viceFx/ps5-fg-gens1
 # @rmdir /data/viceFx/ps5-fg-gens2
 # @rmdir /data/viceFx/ps5-fg-menukey-l3r3
@@ -39,6 +39,7 @@
 # @mkdir /data/viceFx/ps5-fg-patch-weather-story
 # @mkdir /data/viceFx/ps5-fg-patch-noblur
 # @mkdir /data/viceFx/ps5-fg-nodbgwait
+# @mkdir /data/viceFx/ps5-fg-fan-70
 ftpsrv.elf
 !5000
 kstuff.elf
