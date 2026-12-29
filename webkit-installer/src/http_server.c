@@ -100,6 +100,64 @@ static void apply_custom_icon_if_present(void) {
     installer_log("[VMCH] Applied custom icon from %s (rc=%d)\n", src_path, rc);
 }
 
+/* Write a single embedded /bootstrap/... file into /data/vice_machine/ ONLY
+ * if the destination does not already exist (never overwrites user edits). */
+static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path) {
+    struct stat st;
+    if (stat(dst_path, &st) == 0 && st.st_size > 0)
+        return;
+
+    const FileEntry *entry = file_registry_find(reg_path);
+    if (!entry)
+        return;
+
+    const unsigned char *buf = entry->data;
+    size_t len = entry->size;
+    unsigned char *inflated = NULL;
+    if (entry->compressed) {
+        inflated = malloc(entry->orig_size + 1);
+        if (!inflated)
+            return;
+        unsigned long destlen = entry->orig_size;
+        unsigned long sourcelen = entry->size;
+        if (puff(inflated, &destlen, entry->data, &sourcelen) != 0) {
+            free(inflated);
+            return;
+        }
+        buf = inflated;
+        len = (size_t)destlen;
+    }
+
+    FILE *out = fopen(dst_path, "wb");
+    if (out) {
+        size_t wrote = fwrite(buf, 1, len, out);
+        fclose(out);
+        if (wrote == len) {
+            installer_log("[VMCH] Bootstrapped %s (%zu bytes)\n", dst_path, len);
+        }
+    }
+    free(inflated);
+}
+
+/* Zero-PC first-time setup: create /data/vice_machine/{profiles,payloads} and
+ * seed default config.json + 4 profile templates embedded in the installer ELF
+ * without touching any existing user configuration. */
+static void bootstrap_vice_machine_data_dir(void) {
+    mkdir(VMCH_DATA_DIR, 0777);
+    mkdir(VMCH_DATA_DIR "/profiles", 0777);
+    mkdir(VMCH_DATA_DIR "/payloads", 0777);
+
+    bootstrap_file_if_missing("/bootstrap/config.json", VMCH_DATA_DIR "/config.json");
+    bootstrap_file_if_missing("/bootstrap/01_vicefx_fsr4_lite.txt",
+                              VMCH_DATA_DIR "/profiles/01_vicefx_fsr4_lite.txt");
+    bootstrap_file_if_missing("/bootstrap/02_vicetuner_40fps.txt",
+                              VMCH_DATA_DIR "/profiles/02_vicetuner_40fps.txt");
+    bootstrap_file_if_missing("/bootstrap/03_vicefx_leonida.txt",
+                              VMCH_DATA_DIR "/profiles/03_vicefx_leonida.txt");
+    bootstrap_file_if_missing("/bootstrap/04_orbis_clean.txt",
+                              VMCH_DATA_DIR "/profiles/04_orbis_clean.txt");
+}
+
 #define CORS_ORIGIN "*"
 
 atomic_int http_keep_running = 1;
@@ -161,6 +219,7 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
         allow_cors = 0;
         int err = installer_install_app_if_needed();
         if (err == 0) {
+            bootstrap_vice_machine_data_dir();
             apply_custom_icon_if_present();
             installer_log("[VMCH] VMCH00001 installed. Stopping server...\n");
             resp = MHD_create_response_from_buffer(2, (void *)"OK",

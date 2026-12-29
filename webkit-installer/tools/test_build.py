@@ -42,6 +42,7 @@ def main():
 
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "confirm=all-webkit-apps")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "apply_custom_icon_if_present")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "bootstrap_vice_machine_data_dir")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "active_log_waiters")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "VMCH_MAX_CACHE_FW")
     assert_not_contains(os.path.join(ROOT, "src", "main.c"), "/data/ps5_autoloader")
@@ -58,6 +59,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_VFX_OK_PATH")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PS5DEBUG_PORT")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "preflight_check_profile")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_payload_path")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "VMCH_PLDMGR_PAYLOADS_DIR")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_leonida_elf")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "ACTION:RESTART_GAME")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceSystemServiceKillApp")

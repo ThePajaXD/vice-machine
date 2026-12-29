@@ -94,11 +94,13 @@ page: deps $(RUNNER_ELF)
 
 registry: version page icons $(INSTALLER_LOGO)
 	rm -rf $(STAGE)
-	@mkdir -p $(STAGE)/app/$(BUILD_VERSION)
+	@mkdir -p $(STAGE)/app/$(BUILD_VERSION) $(STAGE)/bootstrap
 	cp -R frontend/installer/. $(STAGE)/
 	cp assets/brand-icon.png $(STAGE)/brand-icon.png
 	cp frontend/pointer/index.html $(STAGE)/app/index.html
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
+	cp ../profiles/config.json $(STAGE)/bootstrap/config.json
+	cp ../profiles/*.txt $(STAGE)/bootstrap/
 	@echo "$(BUILD_VERSION)" > $(STAGE)/VERSION
 	$(PYTHON) tools/gen_file_registry.py $(STAGE) $(word 1,$(REGISTRY)) $(word 2,$(REGISTRY))
 

@@ -52,6 +52,7 @@
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
 #define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
+#define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
 #define VMCH_PS5DEBUG_PORT 744
 
 #ifndef MSG_NOSIGNAL
@@ -219,15 +220,221 @@ static int validate_elf_header_file(const char *filepath) {
 }
 
 static int is_safe_filename(const char *name);
+static int extract_json_string(const char *json, const char *key, char *out, size_t out_len);
 
-/* Resolve Leonida loader ELF: prefer config.json 'leonida_elf', then auto-detect
- * newest LeonidaLoader*.elf in /data/vice_machine/payloads/. */
-static int resolve_leonida_elf(const char *configured, char *out_name, size_t out_len) {
-    char path[320];
+static int str_istarts_with(const char *s, const char *prefix) {
+    if (!s || !prefix)
+        return 0;
+    while (*prefix) {
+        if (!*s || tolower((unsigned char)*s) != tolower((unsigned char)*prefix))
+            return 0;
+        s++;
+        prefix++;
+    }
+    return 1;
+}
+
+static int str_iends_with(const char *s, const char *suffix) {
+    if (!s || !suffix)
+        return 0;
+    size_t slen = strlen(s);
+    size_t flen = strlen(suffix);
+    if (slen < flen)
+        return 0;
+    return str_ieq(s + slen - flen, suffix);
+}
+
+static int is_backup_elf_name(const char *name) {
+    return str_iends_with(name, ".orig.elf") || str_iends_with(name, ".bak.elf");
+}
+
+static int has_stem_boundary(char c) {
+    return c == '\0' || c == '.' || c == '-' || c == '_';
+}
+
+static int match_stem_prefix(const char *cand, const char *stem) {
+    size_t slen = strlen(stem);
+    return str_istarts_with(cand, stem) && has_stem_boundary(cand[slen]);
+}
+
+/* Match a profile payload name (e.g. ftpsrv.elf, kstuff.elf, OnionHEN.elf,
+ * ps5debug-NG.elf, ps5-vicefx.elf, vrr-on.elf, pldmgr.elf, LeonidaLoader*.elf)
+ * against versioned filenames inside /data/pldmgr/payloads/. */
+static int payload_stem_matches(const char *wanted, const char *cand) {
+    if (!wanted || !cand || !is_safe_filename(cand))
+        return 0;
+    if (!str_iends_with(cand, ".elf") || is_backup_elf_name(cand))
+        return 0;
+    if (str_ieq(wanted, cand))
+        return 1;
+
+    if (str_istarts_with(wanted, "ftpsrv"))
+        return match_stem_prefix(cand, "ftpsrv");
+    if (is_kstuff_name(wanted))
+        return match_stem_prefix(cand, "kstuff");
+    if (str_istarts_with(wanted, "onionhen"))
+        return match_stem_prefix(cand, "onionhen");
+    if (str_istarts_with(wanted, "ps5debug"))
+        return match_stem_prefix(cand, "ps5debug");
+    if (str_istarts_with(wanted, "vrr-on"))
+        return match_stem_prefix(cand, "vrr-on");
+    if (str_istarts_with(wanted, "ps5-vicefx") || str_istarts_with(wanted, "vicefx"))
+        return match_stem_prefix(cand, "ps5-vicefx") || match_stem_prefix(cand, "vicefx");
+    if (str_istarts_with(wanted, "vicetuner"))
+        return match_stem_prefix(cand, "vicetuner");
+    if (str_istarts_with(wanted, "pldmgr"))
+        return match_stem_prefix(cand, "pldmgr");
+    if (str_istarts_with(wanted, "leonidaloader"))
+        return is_leonida_loader_name(cand);
+
+    /* Generic stem fallback: strip ".elf" from wanted and require boundary. */
+    size_t wlen = strlen(wanted);
+    if (wlen > 4 && str_iends_with(wanted, ".elf")) {
+        char stem[128];
+        size_t copy = wlen - 4;
+        if (copy >= sizeof(stem)) copy = sizeof(stem) - 1;
+        memcpy(stem, wanted, copy);
+        stem[copy] = '\0';
+        return match_stem_prefix(cand, stem);
+    }
+    return 0;
+}
+
+static int check_pldmgr_leaf_dir(const char *leaf_dir, const char *wanted,
+                                 char *best_path, size_t best_len,
+                                 char *best_name, size_t best_name_len) {
+    char meta_path[384];
+    snprintf(meta_path, sizeof(meta_path), "%s/meta.json", leaf_dir);
+    FILE *mf = fopen(meta_path, "rb");
+    if (mf) {
+        char mbuf[2048];
+        size_t n = fread(mbuf, 1, sizeof(mbuf) - 1, mf);
+        fclose(mf);
+        mbuf[n] = '\0';
+        char mfile[128];
+        if (extract_json_string(mbuf, "filename", mfile, sizeof(mfile)) &&
+            payload_stem_matches(wanted, mfile)) {
+            char cand_path[448];
+            snprintf(cand_path, sizeof(cand_path), "%s/%s", leaf_dir, mfile);
+            if (validate_elf_header_file(cand_path) == 0) {
+                snprintf(best_path, best_len, "%s", cand_path);
+                if (best_name && best_name_len > 0)
+                    snprintf(best_name, best_name_len, "%s", mfile);
+                return 1;
+            }
+        }
+    }
+
+    DIR *dp = opendir(leaf_dir);
+    if (!dp)
+        return 0;
+    int found = 0;
+    struct dirent *ent;
+    while ((ent = readdir(dp)) != NULL) {
+        const char *name = ent->d_name;
+        if (!payload_stem_matches(wanted, name))
+            continue;
+        char cand_path[448];
+        snprintf(cand_path, sizeof(cand_path), "%s/%s", leaf_dir, name);
+        if (validate_elf_header_file(cand_path) != 0)
+            continue;
+        if (!best_name[0] || strcmp(name, best_name) > 0) {
+            snprintf(best_path, best_len, "%s", cand_path);
+            snprintf(best_name, best_name_len, "%s", name);
+            found = 1;
+        }
+    }
+    closedir(dp);
+    return found;
+}
+
+static int scan_pldmgr_parent(const char *parent_dir, const char *wanted,
+                              int skip_local_repo,
+                              char *out_path, size_t out_len,
+                              char *out_name, size_t out_name_len) {
+    DIR *dp = opendir(parent_dir);
+    if (!dp)
+        return 0;
+    char best_path[448] = {0};
+    char best_name[128] = {0};
+    struct dirent *ent;
+    while ((ent = readdir(dp)) != NULL) {
+        const char *dname = ent->d_name;
+        if (dname[0] == '.')
+            continue;
+        if (skip_local_repo && (strcmp(dname, "local") == 0 || strcmp(dname, "repo") == 0))
+            continue;
+        char sub[384];
+        snprintf(sub, sizeof(sub), "%s/%s", parent_dir, dname);
+        struct stat st;
+        if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode))
+            continue;
+        char leaf_path[448] = {0};
+        char leaf_name[128] = {0};
+        if (check_pldmgr_leaf_dir(sub, wanted, leaf_path, sizeof(leaf_path),
+                                  leaf_name, sizeof(leaf_name))) {
+            if (!best_name[0] || strcmp(leaf_name, best_name) > 0) {
+                snprintf(best_path, sizeof(best_path), "%s", leaf_path);
+                snprintf(best_name, sizeof(best_name), "%s", leaf_name);
+            }
+        }
+    }
+    closedir(dp);
+    if (!best_path[0])
+        return 0;
+    snprintf(out_path, out_len, "%s", best_path);
+    if (out_name && out_name_len > 0)
+        snprintf(out_name, out_name_len, "%s", best_name);
+    return 1;
+}
+
+/* Resolve a profile payload ELF:
+ * 1) /data/vice_machine/payloads/<wanted> (primary, exact)
+ * 2) /data/pldmgr/payloads/ (local, top-level, and repo subdirs; read-only fallback)
+ * Strictly isolated to Vice Machine and Payload Manager directories. */
+static int resolve_payload_path(const char *wanted, char *out_path, size_t out_len,
+                                char *out_name, size_t out_name_len,
+                                int *out_from_pldmgr) {
+    if (out_from_pldmgr) *out_from_pldmgr = 0;
+    if (!wanted || !is_safe_filename(wanted))
+        return 0;
+
+    char direct[320];
+    snprintf(direct, sizeof(direct), "%s/payloads/%s", VMCH_DATA_DIR, wanted);
+    if (validate_elf_header_file(direct) == 0) {
+        snprintf(out_path, out_len, "%s", direct);
+        if (out_name && out_name_len > 0)
+            snprintf(out_name, out_name_len, "%s", wanted);
+        return 1;
+    }
+
+    char found_name[128] = {0};
+    if (scan_pldmgr_parent(VMCH_PLDMGR_PAYLOADS_DIR "/local", wanted, 0,
+                           out_path, out_len, found_name, sizeof(found_name)) ||
+        scan_pldmgr_parent(VMCH_PLDMGR_PAYLOADS_DIR, wanted, 1,
+                           out_path, out_len, found_name, sizeof(found_name)) ||
+        scan_pldmgr_parent(VMCH_PLDMGR_PAYLOADS_DIR "/repo", wanted, 0,
+                           out_path, out_len, found_name, sizeof(found_name))) {
+        if (out_name && out_name_len > 0)
+            snprintf(out_name, out_name_len, "%s", found_name);
+        if (out_from_pldmgr) *out_from_pldmgr = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* Resolve Leonida loader ELF: prefer config.json 'leonida_elf' in
+ * /data/vice_machine/payloads/, then newest LeonidaLoader*.elf there,
+ * then fallback to /data/pldmgr/payloads/ (e.g. local/leonida/). */
+static int resolve_leonida_elf(const char *configured, char *out_path, size_t out_len,
+                               char *out_name, size_t out_name_len) {
+    char path[448];
     if (configured && configured[0] && is_safe_filename(configured)) {
         snprintf(path, sizeof(path), "%s/payloads/%s", VMCH_DATA_DIR, configured);
         if (validate_elf_header_file(path) == 0) {
-            snprintf(out_name, out_len, "%s", configured);
+            snprintf(out_path, out_len, "%s", path);
+            if (out_name && out_name_len > 0)
+                snprintf(out_name, out_name_len, "%s", configured);
             return 1;
         }
     }
@@ -235,28 +442,32 @@ static int resolve_leonida_elf(const char *configured, char *out_name, size_t ou
     char dir_path[256];
     snprintf(dir_path, sizeof(dir_path), "%s/payloads", VMCH_DATA_DIR);
     DIR *dp = opendir(dir_path);
-    if (!dp)
-        return 0;
-
-    char best[128] = {0};
-    struct dirent *ent;
-    while ((ent = readdir(dp)) != NULL) {
-        const char *name = ent->d_name;
-        if (!is_safe_filename(name) || !is_leonida_loader_name(name))
-            continue;
-        snprintf(path, sizeof(path), "%s/%s", dir_path, name);
-        if (validate_elf_header_file(path) != 0)
-            continue;
-        if (!best[0] || strcmp(name, best) > 0) {
-            snprintf(best, sizeof(best), "%s", name);
+    if (dp) {
+        char best[128] = {0};
+        struct dirent *ent;
+        while ((ent = readdir(dp)) != NULL) {
+            const char *name = ent->d_name;
+            if (!is_safe_filename(name) || !is_leonida_loader_name(name) || is_backup_elf_name(name))
+                continue;
+            snprintf(path, sizeof(path), "%s/%s", dir_path, name);
+            if (validate_elf_header_file(path) != 0)
+                continue;
+            if (!best[0] || strcmp(name, best) > 0) {
+                snprintf(best, sizeof(best), "%s", name);
+            }
+        }
+        closedir(dp);
+        if (best[0]) {
+            snprintf(out_path, out_len, "%s/%s", dir_path, best);
+            if (out_name && out_name_len > 0)
+                snprintf(out_name, out_name_len, "%s", best);
+            return 1;
         }
     }
-    closedir(dp);
 
-    if (!best[0])
-        return 0;
-    snprintf(out_name, out_len, "%s", best);
-    return 1;
+    int from_pldmgr = 0;
+    return resolve_payload_path("LeonidaLoader.elf", out_path, out_len,
+                                out_name, out_name_len, &from_pldmgr);
 }
 
 static int connect_loopback_timeout(uint16_t port, int timeout_ms, int *out_errno) {
@@ -956,14 +1167,15 @@ static int preflight_check_profile(const char *profile_path, const char *configu
         return -1;
 
     char line[256];
-    char elf_path[320];
+    char elf_path[448];
+    char elf_name[128];
     while (fgets(line, sizeof(line), pf) != NULL) {
         trim_line(line);
         if (!line[0] || line[0] == '!')
             continue;
         if (is_leonida_directive(line)) {
-            char resolved[128];
-            if (!resolve_leonida_elf(configured_leonida, resolved, sizeof(resolved))) {
+            if (!resolve_leonida_elf(configured_leonida, elf_path, sizeof(elf_path),
+                                     elf_name, sizeof(elf_name))) {
                 run_log_fast("preflight warn missing=@leonida");
                 if (out_missing_opt) (*out_missing_opt)++;
             }
@@ -974,19 +1186,22 @@ static int preflight_check_profile(const char *profile_path, const char *configu
         if (!is_safe_filename(line))
             continue;
 
-        snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, line);
-        int rc = validate_elf_header_file(elf_path);
-        if (rc != 0) {
+        int from_pldmgr = 0;
+        int ok = resolve_payload_path(line, elf_path, sizeof(elf_path),
+                                      elf_name, sizeof(elf_name), &from_pldmgr);
+        if (!ok) {
             if (is_critical_elf(line)) {
-                run_log("preflight abort critical=%s rc=%d", line, rc);
+                run_log("preflight abort critical=%s", line);
                 if (bad_crit_out && bad_crit_len > 0) {
                     snprintf(bad_crit_out, bad_crit_len, "%s", line);
                 }
                 fclose(pf);
                 return -2;
             }
-            run_log_fast("preflight warn optional=%s rc=%d", line, rc);
+            run_log_fast("preflight warn optional=%s", line);
             if (out_missing_opt) (*out_missing_opt)++;
+        } else if (from_pldmgr) {
+            run_log_fast("preflight fallback pldmgr %s -> %s", line, elf_path);
         }
     }
 
@@ -1014,10 +1229,13 @@ int main(void) {
 
     /* Fast path: on-demand warm-boot actions skip warm-session probe. */
     if (strcmp(slot_val, "ACTION:LEONIDA") == 0) {
+        char leo_path[448];
         char resolved[128];
-        if (!resolve_leonida_elf(leonida_elf, resolved, sizeof(resolved))) {
-            run_log("action=LEONIDA missing in %s/payloads/", VMCH_DATA_DIR);
-            vmch_notify("Vice Machine: LeonidaLoader*.elf no encontrado en %s/payloads/", VMCH_DATA_DIR);
+        if (!resolve_leonida_elf(leonida_elf, leo_path, sizeof(leo_path),
+                                 resolved, sizeof(resolved))) {
+            run_log("action=LEONIDA missing in %s/payloads/ and %s",
+                    VMCH_DATA_DIR, VMCH_PLDMGR_PAYLOADS_DIR);
+            vmch_notify("Vice Machine: LeonidaLoader*.elf no encontrado");
             run_log_close();
             return 1;
         }
@@ -1052,24 +1270,25 @@ int main(void) {
         /* Ensure ps5debug-NG (:744) is running so Leonida code toggles work even
          * if a prior post-launch step was skipped. */
         if (!tcp_port_open(VMCH_PS5DEBUG_PORT)) {
-            char dbg_path[320];
-            snprintf(dbg_path, sizeof(dbg_path), "%s/payloads/ps5debug-NG.elf", VMCH_DATA_DIR);
-            if (validate_elf_header_file(dbg_path) == 0) {
+            char dbg_path[448];
+            char dbg_name[128];
+            int dbg_from_pldmgr = 0;
+            if (resolve_payload_path("ps5debug-NG.elf", dbg_path, sizeof(dbg_path),
+                                     dbg_name, sizeof(dbg_name), &dbg_from_pldmgr)) {
                 size_t dbg_sent = 0;
                 int dbg_err = 0;
                 int dbg_rc = send_elf_file(dbg_path, 2, &dbg_sent, &dbg_err);
-                run_log("action=LEONIDA auto-ps5debug rc=%d bytes=%zu errno=%d",
-                        dbg_rc, dbg_sent, dbg_err);
+                run_log("action=LEONIDA auto-ps5debug elf=%s pldmgr=%d rc=%d bytes=%zu errno=%d",
+                        dbg_name, dbg_from_pldmgr, dbg_rc, dbg_sent, dbg_err);
                 if (dbg_rc == 0)
                     usleep(1000000);
             }
         }
-        char path[320];
         size_t sent = 0;
         int err = 0;
-        snprintf(path, sizeof(path), "%s/payloads/%s", VMCH_DATA_DIR, resolved);
-        int rc = send_elf_file(path, 2, &sent, &err);
-        run_log("action=LEONIDA elf=%s rc=%d bytes=%zu errno=%d", resolved, rc, sent, err);
+        int rc = send_elf_file(leo_path, 2, &sent, &err);
+        run_log("action=LEONIDA elf=%s path=%s rc=%d bytes=%zu errno=%d",
+                resolved, leo_path, rc, sent, err);
         if (rc == 0) {
             vmch_notify("Vice Machine: %s lanzado", resolved);
             dismiss_webkit_to_home();
@@ -1189,10 +1408,13 @@ int main(void) {
         if (!line[0])
             continue;
 
-        char resolved_elf[128];
+        char elf_path[448] = {0};
+        char resolved_elf[128] = {0};
         const char *target_elf = line;
+        int from_pldmgr = 0;
         if (is_leonida_directive(line)) {
-            if (!resolve_leonida_elf(leonida_elf, resolved_elf, sizeof(resolved_elf))) {
+            if (!resolve_leonida_elf(leonida_elf, elf_path, sizeof(elf_path),
+                                     resolved_elf, sizeof(resolved_elf))) {
                 run_log_fast("skip optional missing @leonida");
                 skip_count++;
                 continue;
@@ -1213,6 +1435,23 @@ int main(void) {
             continue;
         } else if (!is_safe_filename(line)) {
             continue;
+        } else {
+            if (!resolve_payload_path(line, elf_path, sizeof(elf_path),
+                                      resolved_elf, sizeof(resolved_elf), &from_pldmgr)) {
+                if (is_critical_elf(line)) {
+                    run_log("abort chain: critical missing %s", line);
+                    vmch_notify("Vice Machine: falta %s", line);
+                    aborted = 1;
+                    break;
+                }
+                run_log_fast("skip optional invalid/missing %s", line);
+                skip_count++;
+                continue;
+            }
+            if (from_pldmgr) {
+                run_log_fast("fallback pldmgr %s -> %s", line, elf_path);
+            }
+            target_elf = resolved_elf[0] ? resolved_elf : line;
         }
 
         /* Prevent duplicate kstuff*.elf inside a single profile without blocking
@@ -1223,17 +1462,8 @@ int main(void) {
             continue;
         }
 
-        char elf_path[320];
-        snprintf(elf_path, sizeof(elf_path), "%s/payloads/%s", VMCH_DATA_DIR, target_elf);
-
-        int is_crit = is_critical_elf(target_elf);
-        if (!is_crit && validate_elf_header_file(elf_path) != 0) {
-            run_log_fast("skip optional invalid/missing %s", target_elf);
-            skip_count++;
-            continue;
-        }
-
-        int is_onion = str_ieq(target_elf, "OnionHEN.elf");
+        int is_crit = is_critical_elf(line) || is_critical_elf(target_elf);
+        int is_onion = str_ieq(line, "OnionHEN.elf") || str_istarts_with(target_elf, "onionhen");
         int retries = is_onion ? 3 : 2;
 
         if (is_crit) {

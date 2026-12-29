@@ -104,7 +104,10 @@ def build_manifest(files, version, build_time, app_dir, pointer_path, marker_pat
         "",
         "CACHE:",
     ]
-    cache_entries = [path for path, _ in files if path not in (pointer_path, marker_path)]
+    cache_entries = [
+        path for path, _ in files
+        if path not in (pointer_path, marker_path) and not path.startswith("/bootstrap/")
+    ]
     cache_entries.sort()
     lines += cache_entries
     lines.append(pointer_path)
