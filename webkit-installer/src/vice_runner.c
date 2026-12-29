@@ -1584,7 +1584,7 @@ int main(void) {
                 run_log("action=LEONIDA waiting for ViceFX settle (have_st=%d have_ok=%d age=%llds)",
                         have_st, have_ok, (long long)(now_s - vfx_mtime));
                 vmch_notify("Vice Machine: esperando ViceFX antes de Leonida...");
-                if (wait_for_vicefx_ready(30) != 0) {
+                if (wait_for_vicefx_ready(30, 1) != 0) {
                     run_log("action=LEONIDA abort: ViceFX not ready after 30s");
                     vmch_notify("Vice Machine: ViceFX no listo; Leonida cancelado por seguridad");
                     run_log_close();
