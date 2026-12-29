@@ -101,11 +101,12 @@ static void apply_custom_icon_if_present(void) {
     installer_log("[VMCH] Applied custom icon from %s (rc=%d)\n", src_path, rc);
 }
 
-/* Write a single embedded /bootstrap/... file into /data/vice_machine/ ONLY
- * if the destination does not already exist (never overwrites user edits). */
-static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path) {
+/* Write a single embedded /bootstrap/... file into /data/vice_machine/.
+ * When overwrite=0, preserves existing user edits; when overwrite=1 (used for
+ * vice_runner.elf), keeps the on-console runner synced with the installer build. */
+static void bootstrap_file_ex(const char *reg_path, const char *dst_path, int overwrite) {
     struct stat st;
-    if (stat(dst_path, &st) == 0 && st.st_size > 0)
+    if (!overwrite && stat(dst_path, &st) == 0 && st.st_size > 0)
         return;
 
     const FileEntry *entry = file_registry_find(reg_path);
@@ -140,6 +141,10 @@ static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path
     free(inflated);
 }
 
+static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path) {
+    bootstrap_file_ex(reg_path, dst_path, 0);
+}
+
 /* Touch an empty marker file only if neither it nor conflicting markers exist. */
 static void touch_flag_if_clean(const char *path, const char *conflict1, const char *conflict2) {
     struct stat st;
@@ -167,6 +172,7 @@ static void bootstrap_vice_machine_data_dir(void) {
     mkdir("/data/viceFx", 0777);
     mkdir("/data/ps5-vrr-unlock", 0777);
 
+    bootstrap_file_ex("/bootstrap/vice_runner.elf", VMCH_DATA_DIR "/vice_runner.elf", 1);
     bootstrap_file_if_missing("/bootstrap/config.json", VMCH_DATA_DIR "/config.json");
     bootstrap_file_if_missing("/bootstrap/payload_sources.json", VMCH_DATA_DIR "/payload_sources.json");
     bootstrap_file_if_missing("/bootstrap/01_vicefx_fsr4_lite.txt",

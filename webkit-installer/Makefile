@@ -82,15 +82,10 @@ $(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h include/vmch
 
 page: deps $(RUNNER_ELF)
 	@mkdir -p build/autoloader
-	$(PYTHON) tools/build_modular_page.py \
+	$(PYTHON) tools/build_elnino_page.py \
+	    --source-dir build/upstream/elnino/frontend/elnino \
 	    --output-dir build/autoloader \
-	    --loader-dir $(LOADER) \
-	    --title "$(BUILD_TITLE)" \
-	    --version $(BUILD_VERSION) \
-	    --elfldr-name $(notdir $(ELFLDR_VIRTUAL)) \
-	    --elfldr-bin build/deps/elfldr.elf \
-	    --payload-name $(RUNNER_VIRTUAL) \
-	    --payload-bin $(RUNNER_ELF)
+	    --version $(BUILD_VERSION)
 
 registry: version page icons $(INSTALLER_LOGO)
 	rm -rf $(STAGE)
@@ -99,6 +94,7 @@ registry: version page icons $(INSTALLER_LOGO)
 	cp assets/brand-icon.png $(STAGE)/brand-icon.png
 	cp frontend/pointer/index.html $(STAGE)/app/index.html
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
+	cp $(RUNNER_ELF) $(STAGE)/bootstrap/vice_runner.elf
 	cp ../profiles/config.json $(STAGE)/bootstrap/config.json
 	cp ../profiles/defaults/payload_sources.json $(STAGE)/bootstrap/payload_sources.json
 	cp ../profiles/defaults/ps5-fg-game-graphics.txt $(STAGE)/bootstrap/ps5-fg-game-graphics.txt
@@ -128,7 +124,7 @@ host: $(HOST_PAYLOAD) deps assets/icon.ico
 
 test:
 	$(PYTHON) tools/test_build.py
-	$(PYTHON) -m py_compile tools/gen_version.py tools/gen_icons.py tools/build_modular_page.py tools/gen_file_registry.py tools/verify_ps5_elf.py
+	$(PYTHON) -m py_compile tools/gen_version.py tools/gen_icons.py tools/build_modular_page.py tools/build_elnino_page.py tools/gen_file_registry.py tools/verify_ps5_elf.py
 
 clean:
 	rm -rf $(STAGE) build/autoloader build/host

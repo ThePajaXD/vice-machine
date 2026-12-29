@@ -16,6 +16,28 @@ ELFLDR_REPO="itsPLK/ps5-elfldr"
 ELFLDR_TAG="${ELFLDR_TAG:-v0.28-8e1af35}"
 ELFLDR_DEST="$DEPS_DIR/elfldr.elf"
 
+ELNINO_REPO="https://github.com/eymenhuda/elnino-autoloader.git"
+ELNINO_COMMIT="${ELNINO_COMMIT:-76772b1b83645966ad99feb68d6f69d6722901a4}"
+ELNINO_DEST="$UPSTREAM_DIR/elnino"
+
+# 0. Fetch pinned ElNino 14.00-14.42 offline frontend (build-time only)
+if [ ! -f "$ELNINO_DEST/frontend/elnino/src/main.js" ]; then
+    echo "Fetching pinned ElNino 14.xx frontend (${ELNINO_COMMIT:0:7})..."
+    TMP_ELNINO="$(mktemp -d)"
+    trap 'rm -rf "$TMP_ELNINO"' EXIT
+    git init -q "$TMP_ELNINO"
+    git -C "$TMP_ELNINO" remote add origin "$ELNINO_REPO"
+    git -C "$TMP_ELNINO" fetch --depth 1 origin "$ELNINO_COMMIT"
+    git -C "$TMP_ELNINO" checkout -q FETCH_HEAD
+    rm -rf "$ELNINO_DEST"
+    mkdir -p "$ELNINO_DEST/frontend"
+    cp -R "$TMP_ELNINO/frontend/elnino" "$ELNINO_DEST/frontend/elnino"
+    rm -rf "$TMP_ELNINO"
+    trap - EXIT
+else
+    echo "ElNino frontend already staged at $ELNINO_DEST."
+fi
+
 # 1. Fetch pinned ps5-webkit-remote-loader + shared installer/common helpers
 if [ ! -f "$LOADER_DEST/installer/common/common.mk" ]; then
     echo "Fetching pinned ps5-webkit-remote-loader (${LITEJB_COMMIT:0:7})..."

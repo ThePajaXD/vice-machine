@@ -71,7 +71,7 @@
     match = ['PlayStation 5/' + fwArg, fwArg];
   }
   var fw = match ? parseFloat(match[1]) : 0;
-  var supported = !match || (fw >= 3.00 && fw <= [[MAX_FW_PLACEHOLDER]]);
+  var supported = !match || (fw >= 14.00 && fw <= [[MAX_FW_PLACEHOLDER]]);
 
   function fail(message, offerRepair) {
     failed = true;

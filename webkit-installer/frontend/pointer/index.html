@@ -33,8 +33,8 @@
     }
     var fw = match ? parseFloat(match[1]) : 0;
 
-    if (match && (fw < 3.00 || fw > [[MAX_FW_PLACEHOLDER]])) {
-      status.textContent = 'Firmware no soportado: ' + match[1] + ' (soportado 3.00–[[MAX_FW_PLACEHOLDER]]).';
+    if (match && (fw < 14.00 || fw > [[MAX_FW_PLACEHOLDER]])) {
+      status.textContent = 'Firmware no soportado: ' + match[1] + ' (esta beta 14.xx soporta 14.00–[[MAX_FW_PLACEHOLDER]]).';
       return;
     }
 

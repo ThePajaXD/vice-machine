@@ -43,6 +43,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "confirm=all-webkit-apps")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "apply_custom_icon_if_present")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "bootstrap_vice_machine_data_dir")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "/bootstrap/vice_runner.elf")
+    assert_contains(os.path.join(ROOT, "tools", "build_elnino_page.py"), "file:/data/vice_machine/vice_runner.elf")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "ROUTE_SYNC_PAYLOADS")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "ps5-fg-game-graphics.txt")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "lfc-takeover")
@@ -138,7 +140,7 @@ def main():
     assert cfg["auto_launch_title"] == "PPSA38500"
     assert cfg["leonida_elf"] == "LeonidaLoader_v0.8.elf"
     assert cfg["fan_target_c"] == 70
-    assert cfg["skip_hen"] is False
+    assert cfg["skip_hen"] is True
     assert cfg["data_dir"] == "/data/vice_machine"
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
     sources = json.loads(open(os.path.join(profiles_dir, "defaults", "payload_sources.json"), encoding="utf-8").read())
