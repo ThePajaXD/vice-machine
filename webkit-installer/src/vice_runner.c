@@ -374,17 +374,7 @@ static void start_fan_watchdog(int target_c) {
     }
 }
 
-static int str_istarts_with(const char *s, const char *prefix) {
-    if (!s || !prefix)
-        return 0;
-    while (*prefix) {
-        if (tolower((unsigned char)*s) != tolower((unsigned char)*prefix))
-            return 0;
-        s++;
-        prefix++;
-    }
-    return 1;
-}
+static int str_istarts_with(const char *s, const char *prefix);
 
 static int is_vicefx_name(const char *name) {
     return str_istarts_with(name, "ps5-vicefx") ||
