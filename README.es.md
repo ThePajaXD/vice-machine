@@ -1,65 +1,65 @@
-# Vice Machine (Beta)
+# Vice Machine
 
 > **English:** See [README.md](README.md)
 
-Aplicación dedicada, offline y standalone en la Home Screen de PS5 (WebKit AppCache) para lanzar **GTA VI (`PPSA38500`)** con perfiles y payloads aislados, basada en la misma arquitectura limpia de [PS Machine (`PMCH00001`)](https://github.com/ThePajaXD/ps-machine).
+Lanzador offline dedicado en el menú principal de PS5 (WebKit AppCache) y kit de perfiles para **GTA VI (`PPSA38500`)** — instalable en **1 clic desde Payload Manager (`pldmgr`)** sin necesidad de PC.
 
 - **Title ID:** `VMCH00001`
-- **Puerto AppCache local:** `:18184`
-- **Directorio aislado en PS5:** `/data/vice_machine/`
-- **Firmware objetivo:** PS5 `3.00–13.60` (WebKit offline)
-- **Autor:** `@ThePajaXD`
-- **Licencia:** MIT
+- **Puerto AppCache local:** `:18184` (aislado de `:18181`–`:18183`)
+- **Directorio aislado en PS5:** `/data/vice_machine/` (nunca toca `/data/ps5_autoloader/`)
+- **Firmware objetivo:** PS5 `3.00–13.60` (probado en PS5 Base `CFI-1215A`, FW `13.60`)
+- **Autor:** `@ThePajaXD` · **Licencia:** MIT (100% clean-room, cero binarios de terceros en git)
 
-## Características principales
+## Instalación en 1 clic (sin PC)
 
-- **Cero colisión** con `WKAL00001` (`:18181`), `LITE00001` (`:18182`), `PMCH00001` (`:18183`) ni `/data/ps5_autoloader/`.
-- **Inicio en 1 clic con cuenta regresiva (~3 s)** hacia el perfil por defecto y **selector de perfiles con DualSense** (`D-Pad`/`L1-R1`/`X`/`O`/`△`) antes de inyectar.
-- **Payloads externos** en `/data/vice_machine/payloads/` y perfiles editables en `/data/vice_machine/profiles/` — actualizable por FTP/script sin reinstalar la app WebKit.
-- **Guardia anti-doble-kstuff:** si la PS5 ya tiene sesión activa, bloquea `kstuff`/`OnionHEN` y muestra acciones seguras (`Lanzar solo Leonida` / `Abrir GTA VI PPSA38500`).
-- **Herramienta PC/Mac (`tools/vice-sync`):** verificación SHA-256, backup/rollback automático y `--apply-preset` opt-in (`base-fsr4`, `base-40fps`, `pro-quality`) sin sobrescribir configuraciones por defecto.
+1. En **PS5 Payload Manager (`pldmgr`)**, agrega esta URL en **Custom Repositories**:
+   ```text
+   https://raw.githubusercontent.com/ThePajaXD/vice-machine/main/pldmgr/payloads.json
+   ```
+2. Instala y ejecuta **`ViceMachine_WebKit_v0.5.1.elf`** una vez (o usa `vice-machine-webkit-host.py` desde PC).
+3. En la primera instalación, Vice Machine hace todo automáticamente:
+   - Crea `/data/vice_machine/` (`config.json`, `payload_sources.json` y los 4 perfiles), `/data/viceFx/ps5-fg-game-graphics.txt` (7 filas quirúrgicas para PS5 Base `1080p→1440p`) y `/data/ps5-vrr-unlock/lfc-takeover` sin sobrescribir archivos existentes.
+   - Reutiliza cualquier payload que ya tengas en `/data/pldmgr/payloads/` (solo lectura) y descarga solo los ELFs base faltantes (`ftpsrv`, `kstuff`, `OnionHEN`, `vrr-on`, `ps5-vicefx`, `ps5debug-NG`, `pldmgr`, `vicetuner`) por HTTPS nativo de PS5 (`libSceHttp2`; si estás offline continúa sin fallar).
+   - Registra el ícono **Vice Machine** (`VMCH00001`) en el Home Screen y cierra el navegador automáticamente.
 
-## Estructura del repositorio
+> **Opcional:** El perfil 3 (`FSR4 + Leonida`) detecta automáticamente `LeonidaLoader*.elf` en `/data/vice_machine/payloads/` o `/data/pldmgr/payloads/`. Si Leonida no está instalado, lo omite sin error y lanza GTA VI con ViceFX FSR4 Lite igualmente.
 
-- `webkit-installer/` — Instalador nativo PS5 (`VMCH00001`, `:18184`), UI monocromática minimalista offline, `vice_runner.elf` con streaming en chunks de 64 KiB y herramientas de build.
-- `profiles/` — `config.json` por defecto y cadenas de perfiles editables sin FG (`01_vicefx_fsr4_lite.txt`, `02_vicetuner_40fps.txt`, `03_vicefx_leonida.txt`, `04_orbis_clean.txt`).
-- `tools/vice-sync` — CLI Python (solo librería estándar) para sync FTP, manifiesto SHA-256, backups, rollback y presets opt-in (`tools/presets/`).
-- `.github/workflows/` — Validación automática y builds CI (`ViceMachine_WebKit.elf`, `vice-machine-webkit-host.py`, `SHA256SUMS.txt`).
-- `docs/SPEC.md` — Especificación de diseño completa.
+## 4 Perfiles Minimalistas
 
-## Uso rápido (`vice-sync`)
+| # | Perfil | Descripción |
+| --- | --- | --- |
+| 1 | **FSR4 Lite** *(Default)* | `ViceFX FSR4-SOLIZ LITE` (`1080p→1440p`, `120 Hz`, `fg=0`, `skip-taa`, `lodbias-auto`, `rcas-low`, `Anti-Lag v3`, `gamegfx` 7 filas) + VRR → GTA VI |
+| 2 | **40 FPS** | `ViceTuner` (`1664×936`, `40 FPS`, `120 Hz LFC`, `fg=0`) + VRR → GTA VI |
+| 3 | **Leonida** | `ViceFX FSR4 Lite` + espera `@wait-vicefx` + `@leonida` auto-detectado → GTA VI |
+| 4 | **Orbis OS** | Entorno limpio (`ftpsrv` → `kstuff` → `OnionHEN` → `ps5debug-NG` → `vrr-on` → `pldmgr`), vuelve al Home |
+
+## Novedades destacadas (`v0.5.1`)
+
+- **UI minimalista de 4 íconos monocromáticos:** SVG inline puro (cero decodificación PNG, cero transiciones CSS, mando a `10 Hz` detenido al lanzar y log DOM máx `8` líneas) para mínima presión de RAM en WebKit.
+- **Setup sin PC + resolución automática en `/data/pldmgr/`:** plantillas embebidas + fallback de solo lectura a `/data/pldmgr/payloads/{local,*,repo}` + descarga HTTPS nativa (`libSceHttp2`) solo de los ELFs que falten.
+- **Arranque sin colisiones para GTA VI:** `# @launch-now` + doble señal `# @wait-vicefx 180` (`ps5-fg-status.txt` o `ps5-lsfg-ok.txt`) para que ViceFX tome `0x8f6b000` antes de inyectar `ps5debug-NG` y `LeonidaLoader` (~50–52 s en frío, `0` errores, cierre WebKit en `14 ms`).
+- **Guardia anti-doble-kstuff en RAM:** detecta sesiones activas vía `KERN_PROC_ALL` / `:2121`, bloquea re-inyección de `kstuff`/`OnionHEN` y ofrece acciones seguras (`Lanzar Leonida`, `Abrir GTA VI`, `Reiniciar GTA VI`).
+- **CLI acompañante (`tools/vice-sync`):** Python stdlib con `--discover`, `--doctor`, `--status`, `--logs`, `--install-pldmgr`, verificación SHA-256, backup/rollback automático y presets opt-in.
+
+## Uso rápido (`tools/vice-sync`)
 
 ```bash
-# Listar presets opt-in disponibles
-./tools/vice-sync --list-presets
+# Descubrir la PS5 en la red y auditar payloads, delays FW 13.60, VRR y ViceFX
+./tools/vice-sync --discover --doctor
 
-# Simular sincronización de perfiles y payloads verificados por SHA-256
-./tools/vice-sync --host <IP_PS5> --payloads-dir ./payloads-locales --dry-run
+# Ver telemetría en vivo de ViceFX, tiempos de arranque y versión en pldmgr
+./tools/vice-sync --discover --status
 
-# Sincronizar con backup automático previo (preserva configs existentes)
-./tools/vice-sync --host <IP_PS5> --payloads-dir ./payloads-locales
+# Actualizar ViceMachine_WebKit.elf en pldmgr en 1 comando (con lectura SHA-256)
+./tools/vice-sync --discover --install-pldmgr latest
 
-# Restaurar el último snapshot guardado
-./tools/vice-sync --host <IP_PS5> --rollback latest
+# Sincronizar perfiles y payloads verificados por SHA-256 (con backup previo)
+./tools/vice-sync --discover --payloads-dir ./payloads-locales --verify-upload
 
-# Leer log del último arranque (/data/vice_machine/last_run.log)
-./tools/vice-sync --host <IP_PS5> --logs
-
-# Ver telemetría en vivo de ViceFX (FPS/GPU/fg=0), último arranque y versión pldmgr
-./tools/vice-sync --host <IP_PS5> --status
+# Restaurar último backup o leer /data/vice_machine/last_run.log
+./tools/vice-sync --discover --rollback latest
+./tools/vice-sync --discover --logs
 ```
-
-## Repositorio para Payload Manager (`pldmgr`)
-
-Añade esta URL en **PS5 Payload Manager (`pldmgr`)** para instalar o actualizar `ViceMachine_WebKit.elf` en 1 clic directo desde la consola:
-
-```text
-https://raw.githubusercontent.com/ThePajaXD/vice-machine/main/pldmgr/payloads.json
-```
-
-## Estado
-
-**v0.3.1 (Estable)** — Launcher WebKit optimizado en RAM con logo `/brand-icon.png` cacheado offline (`128×128`), cuenta regresiva configurable con `L2`/`R2` (`1s/2s/3s/Manual`, default `2s`), control D-Pad + stick izquierdo, 4 perfiles 120 Hz sin FG (`# @mkdir`/`# @rmdir`/`# @launch-now`/`# @wait-vicefx`: ViceFX carga primero en `0x8f6b000` sin espera de 25 s ni choque y luego inyecta `ps5debug-NG` + `LeonidaLoader`, menú ViceFX en `L1+R1+Touchpad`), streaming de ELFs en 64 KiB, cierre inmediato de WebKit hacia Home (`libSceShellUIUtil`), guardia en caliente 100% operativa, `/data/vice_machine/last_run.log` + `vice-sync --logs`/`--status` y GitHub Releases automáticos. Ver [docs/SPEC.md](docs/SPEC.md).
 
 ## Política Clean-Room
 
