@@ -324,8 +324,9 @@ static int apply_fan_target_once(int target_c, int *out_prev_c, int *out_verifie
 }
 
 /* Lightweight self-deduplicating 5-second watchdog daemon that keeps /dev/icc_fan
- * locked at target_c if PS5 SysCore resets the autoservo target on game launch. */
-static void start_fan_watchdog(int target_c, FILE *extra_fp) {
+ * locked at target_c on non-ViceFX profiles (e.g. ViceTuner / Orbis OS with skip_hen).
+ * Closes all inherited FDs (> 2) so libSceSystemService sockets never leak across fork(). */
+static void start_fan_watchdog(int target_c) {
     if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
         return;
 
@@ -344,14 +345,23 @@ static void start_fan_watchdog(int target_c, FILE *extra_fp) {
     if (pid != 0)
         return;
 
-    if (extra_fp)
-        fclose(extra_fp);
     if (g_log_fp) {
         fclose(g_log_fp);
         g_log_fp = NULL;
     }
 
     setsid();
+    int devnull = open("/dev/null", O_RDWR);
+    if (devnull >= 0) {
+        dup2(devnull, 0);
+        dup2(devnull, 1);
+        dup2(devnull, 2);
+        if (devnull > 2)
+            close(devnull);
+    }
+    for (int fd = 3; fd < 256; fd++) {
+        close(fd);
+    }
 #ifdef SYS_thr_set_name
     syscall(SYS_thr_set_name, -1, VMCH_FAN_DAEMON_NAME);
 #endif
@@ -362,6 +372,38 @@ static void start_fan_watchdog(int target_c, FILE *extra_fp) {
         apply_fan_target_once(target_c, NULL, NULL);
         sleep(5);
     }
+}
+
+static int str_istarts_with(const char *s, const char *prefix) {
+    if (!s || !prefix)
+        return 0;
+    while (*prefix) {
+        if (tolower((unsigned char)*s) != tolower((unsigned char)*prefix))
+            return 0;
+        s++;
+        prefix++;
+    }
+    return 1;
+}
+
+static int is_vicefx_name(const char *name) {
+    return str_istarts_with(name, "ps5-vicefx") ||
+           str_istarts_with(name, "ps5-mvfg");
+}
+
+/* Sync ViceFX's native /data/viceFx/ps5-fg-fan-<C> flag so auto-ps5-mvfg.elf
+ * holds the target temperature natively without spawning an extra fork() daemon. */
+static void sync_vicefx_fan_flag(int target_c) {
+    if (target_c < VMCH_FAN_MIN_C || target_c > 72)
+        return;
+    const char *flag = "/data/viceFx/ps5-fg-fan-70";
+    if (target_c <= 52) flag = "/data/viceFx/ps5-fg-fan-50";
+    else if (target_c <= 57) flag = "/data/viceFx/ps5-fg-fan-55";
+    else if (target_c <= 62) flag = "/data/viceFx/ps5-fg-fan-60";
+    else if (target_c <= 67) flag = "/data/viceFx/ps5-fg-fan-65";
+    int rc = mkdir(flag, 0777);
+    int err = (rc == 0 || errno == EEXIST) ? 0 : errno;
+    run_log_fast("fan_target vicefx native flag=%s err=%d", flag, err);
 }
 
 static int is_leonida_loader_name(const char *name) {
@@ -833,8 +875,10 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         int sec = *arg ? atoi(arg) : 180;
-        if (wait_for_vicefx_ready(sec, 1) != 0) {
-            vmch_notify("Vice Machine: timeout esperando ViceFX 3D (post-launch omitido)");
+        int wrc = wait_for_vicefx_ready(sec, 1);
+        if (wrc != 0) {
+            if (wrc == -1)
+                vmch_notify("Vice Machine: timeout esperando ViceFX 3D (post-launch omitido)");
             *post_aborted = 1;
         }
         return;
@@ -846,8 +890,10 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         int sec = *arg ? atoi(arg) : 180;
-        if (wait_for_vicefx_ready(sec, has_leonida) != 0) {
-            vmch_notify("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
+        int wrc = wait_for_vicefx_ready(sec, has_leonida);
+        if (wrc != 0) {
+            if (wrc == -1)
+                vmch_notify("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
             *post_aborted = 1;
         }
         return;
@@ -1327,6 +1373,8 @@ static int wait_for_vicefx_ready(int timeout_sec, int wait_live) {
                     (dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4") ||
                      dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4full"));
     int ok_seen = 0;
+    int saw_game_running = 0;
+    int game_gone_polls = 0;
     uint64_t first_live_ms = 0;
 
     run_log("wait-vicefx start timeout=%ds live=%d want_fsr4=%d before_status_mtime=%lld before_ok_mtime=%lld",
@@ -1337,6 +1385,17 @@ static int wait_for_vicefx_ready(int timeout_sec, int wait_live) {
     cur_buf[0] = '\0';
     while (mono_ms() < deadline) {
         uint64_t now = mono_ms();
+        int running_app = sceSystemServiceGetAppIdOfRunningBigApp();
+        if (running_app > 0) {
+            saw_game_running = 1;
+            game_gone_polls = 0;
+        } else if (saw_game_running) {
+            game_gone_polls++;
+            if (game_gone_polls >= 4) {
+                run_log("wait-vicefx abort: game exited before ready");
+                return -2;
+            }
+        }
         time_t cur_mtime = 0;
         if (read_vfx_status_snap(&cur_mtime, cur_buf, sizeof(cur_buf))) {
             int changed = (cur_mtime != g_vfx_before_mtime) ||
@@ -1462,10 +1521,12 @@ static int is_leonida_directive(const char *line) {
 static int preflight_check_profile(const char *profile_path, const char *configured_leonida,
                                    int fw_dec, int skip_hen,
                                    char *bad_crit_out, size_t bad_crit_len,
-                                   int *out_missing_opt, int *out_has_leonida) {
+                                   int *out_missing_opt, int *out_has_leonida,
+                                   int *out_has_vicefx) {
     if (bad_crit_out && bad_crit_len > 0) bad_crit_out[0] = '\0';
     if (out_missing_opt) *out_missing_opt = 0;
     if (out_has_leonida) *out_has_leonida = 0;
+    if (out_has_vicefx) *out_has_vicefx = 0;
 
     FILE *pf = fopen(profile_path, "r");
     if (!pf)
@@ -1501,6 +1562,8 @@ static int preflight_check_profile(const char *profile_path, const char *configu
             continue;
         if (is_leonida_loader_name(check_name) && out_has_leonida)
             *out_has_leonida = 1;
+        if (is_vicefx_name(check_name) && out_has_vicefx)
+            *out_has_vicefx = 1;
         if (skip_hen && is_hen_elf(check_name)) {
             run_log_fast("preflight skip_hen=%s", check_name);
             continue;
@@ -1564,28 +1627,32 @@ int main(void) {
             run_log_close();
             return 1;
         }
-        /* Guard against 0x8f6b000 collision right after ACTION:RESTART_GAME:
-         * ViceFX is considered ready if ps5-fg-status.txt is fresh (<=30s) OR
-         * ps5-lsfg-ok.txt was written after ps5-fg-auto.pid (module loaded on title screen). */
+        /* Guard against 0x8f6b000 / FSR4-compile collision right after ACTION:RESTART_GAME:
+         * require ViceFX live 3D status (base > 0, and ups=fsr4* when FSR4 is enabled)
+         * before injecting LeonidaLoader_v0.8.elf. */
         struct stat vfx_pid_st;
         if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 &&
             stat("/data/viceFx/ps5-fg-auto.pid", &vfx_pid_st) == 0) {
             time_t vfx_mtime = 0;
-            time_t ok_mtime = 0;
             char st_buf[256];
             int have_st = read_vfx_status_snap(&vfx_mtime, st_buf, sizeof(st_buf));
-            int have_ok = read_vfx_ok_mtime(&ok_mtime);
             time_t now_s = time(NULL);
+            int base_val = 0;
+            char ups[24];
+            parse_vfx_status_kv(st_buf, &base_val, ups, sizeof(ups));
+            int want_fsr4 = dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4") ||
+                            dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4full");
+            int fsr4_ok = (!want_fsr4 || strncmp(ups, "fsr4", 4) == 0);
             int status_live = have_st && has_vfx_v1_token(st_buf) &&
+                              (base_val > 0) && fsr4_ok &&
                               (now_s <= 0 || (now_s - vfx_mtime) <= 30);
-            int module_loaded = have_ok && (ok_mtime >= vfx_pid_st.st_mtime);
-            if (!status_live && !module_loaded) {
+            if (!status_live) {
                 snapshot_vfx_status();
-                run_log("action=LEONIDA waiting for ViceFX settle (have_st=%d have_ok=%d age=%llds)",
-                        have_st, have_ok, (long long)(now_s - vfx_mtime));
-                vmch_notify("Vice Machine: esperando ViceFX antes de Leonida...");
-                if (wait_for_vicefx_ready(30, 1) != 0) {
-                    run_log("action=LEONIDA abort: ViceFX not ready after 30s");
+                run_log("action=LEONIDA waiting for ViceFX 3D+FSR4 (have_st=%d base=%d ups=%s age=%llds)",
+                        have_st, base_val, ups, (long long)(now_s - vfx_mtime));
+                vmch_notify("Vice Machine: esperando ViceFX FSR4 antes de Leonida...");
+                if (wait_for_vicefx_ready(45, 1) != 0) {
+                    run_log("action=LEONIDA abort: ViceFX not ready after 45s");
                     vmch_notify("Vice Machine: ViceFX no listo; Leonida cancelado por seguridad");
                     run_log_close();
                     return 1;
@@ -1694,8 +1761,10 @@ int main(void) {
     char bad_crit[128] = {0};
     int missing_opt = 0;
     int has_leonida = 0;
+    int has_vicefx = 0;
     if (preflight_check_profile(profile_path, leonida_elf, fw_dec, skip_hen,
-                                bad_crit, sizeof(bad_crit), &missing_opt, &has_leonida) != 0) {
+                                bad_crit, sizeof(bad_crit), &missing_opt,
+                                &has_leonida, &has_vicefx) != 0) {
         vmch_notify("Vice Machine: falta/corrupto %s\nRevisa %s/payloads/", bad_crit, VMCH_DATA_DIR);
         dismiss_webkit_to_home();
         run_log_close();
@@ -1705,8 +1774,11 @@ int main(void) {
     if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
         int prev_c = -1, ver_c = -1;
         int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
-        run_log("fan_target init target=%dC prev=%dC verified=%dC rc=%d",
-                fan_target_c, prev_c, ver_c, frc);
+        run_log("fan_target init target=%dC prev=%dC verified=%dC rc=%d has_vicefx=%d",
+                fan_target_c, prev_c, ver_c, frc, has_vicefx);
+        if (has_vicefx) {
+            sync_vicefx_fan_flag(fan_target_c);
+        }
     }
 
     pf = fopen(profile_path, "r");
@@ -1794,14 +1866,12 @@ int main(void) {
             handle_profile_directive(line, &no_auto_launch, &launched_early,
                                      &post_aborted, launch_title, sizeof(launch_title),
                                      has_leonida);
-            if (launched_early && !was_launched && !fan_watchdog_started &&
+            if (launched_early && !was_launched &&
                 fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
                 int prev_c = -1, ver_c = -1;
                 int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
-                run_log("fan_target launch target=%dC prev=%dC verified=%dC rc=%d (starting watchdog)",
+                run_log("fan_target launch target=%dC prev=%dC verified=%dC rc=%d (no-fork)",
                         fan_target_c, prev_c, ver_c, frc);
-                start_fan_watchdog(fan_target_c, pf);
-                fan_watchdog_started = 1;
             }
             if (post_aborted)
                 break;
@@ -1920,14 +1990,16 @@ int main(void) {
             launch_title_uri(launch_title);
         }
 
-        if (!fan_watchdog_started &&
-            fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
+        if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
             int prev_c = -1, ver_c = -1;
             int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
-            run_log("fan_target post target=%dC prev=%dC verified=%dC rc=%d (starting watchdog)",
-                    fan_target_c, prev_c, ver_c, frc);
-            start_fan_watchdog(fan_target_c, NULL);
-            fan_watchdog_started = 1;
+            run_log("fan_target post target=%dC prev=%dC verified=%dC rc=%d watchdog=%d",
+                    fan_target_c, prev_c, ver_c, frc, has_vicefx ? 0 : 1);
+            if (!has_vicefx && !fan_watchdog_started) {
+                run_log_close();
+                start_fan_watchdog(fan_target_c);
+                fan_watchdog_started = 1;
+            }
         }
     }
 
