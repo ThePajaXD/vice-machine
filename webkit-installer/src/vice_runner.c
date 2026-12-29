@@ -325,7 +325,7 @@ static int apply_fan_target_once(int target_c, int *out_prev_c, int *out_verifie
 
 /* Lightweight self-deduplicating 5-second watchdog daemon that keeps /dev/icc_fan
  * locked at target_c if PS5 SysCore resets the autoservo target on game launch. */
-static void start_fan_watchdog(int target_c) {
+static void start_fan_watchdog(int target_c, FILE *extra_fp) {
     if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
         return;
 
@@ -337,9 +337,19 @@ static void start_fan_watchdog(int target_c) {
         usleep(100000);
     }
 
+    if (g_log_fp)
+        fflush(g_log_fp);
+
     pid_t pid = fork();
     if (pid != 0)
         return;
+
+    if (extra_fp)
+        fclose(extra_fp);
+    if (g_log_fp) {
+        fclose(g_log_fp);
+        g_log_fp = NULL;
+    }
 
     setsid();
 #ifdef SYS_thr_set_name
@@ -1633,6 +1643,8 @@ int main(void) {
     int post_aborted = 0;
     int kstuff_sent = 0;
     int aborted = 0;
+    int last_step_skipped = 0;
+    int fan_watchdog_started = 0;
     while (fgets(line, sizeof(line), pf) != NULL) {
         trim_line(line);
         if (!line[0])
@@ -1650,17 +1662,21 @@ int main(void) {
                                      resolved_elf, sizeof(resolved_elf))) {
                 run_log_fast("skip optional missing @leonida");
                 skip_count++;
+                last_step_skipped = 1;
                 continue;
             }
             req_name = resolved_elf;
             target_elf = resolved_elf;
         } else if (parse_if_fw_directive(line, fw_dec, &cond_match, cond_elf, sizeof(cond_elf))) {
-            if (!cond_match || !cond_elf[0])
+            if (!cond_match || !cond_elf[0]) {
+                last_step_skipped = 1;
                 continue;
+            }
             req_name = cond_elf;
             if (skip_hen && is_hen_elf(req_name)) {
                 run_log_fast("skip_hen %s", req_name);
                 skip_count++;
+                last_step_skipped = 1;
                 continue;
             }
             if (!resolve_payload_path(req_name, elf_path, sizeof(elf_path),
@@ -1673,6 +1689,7 @@ int main(void) {
                 }
                 run_log_fast("skip optional invalid/missing %s", req_name);
                 skip_count++;
+                last_step_skipped = 1;
                 continue;
             }
             if (from_pldmgr) {
@@ -1680,13 +1697,28 @@ int main(void) {
             }
             target_elf = resolved_elf[0] ? resolved_elf : req_name;
         } else if (line[0] == '#') {
+            int was_launched = launched_early;
             handle_profile_directive(line, &no_auto_launch, &launched_early,
                                      &post_aborted, launch_title, sizeof(launch_title));
+            if (launched_early && !was_launched && !fan_watchdog_started &&
+                fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
+                int prev_c = -1, ver_c = -1;
+                int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
+                run_log("fan_target launch target=%dC prev=%dC verified=%dC rc=%d (starting watchdog)",
+                        fan_target_c, prev_c, ver_c, frc);
+                start_fan_watchdog(fan_target_c, pf);
+                fan_watchdog_started = 1;
+            }
             if (post_aborted)
                 break;
             continue;
         } else if (line[0] == '!') {
             int ms = atoi(line + 1);
+            if (last_step_skipped) {
+                run_log_fast("skip delay %dms (prev step skipped)", ms);
+                last_step_skipped = 0;
+                continue;
+            }
             if (ms > 0 && ms <= 60000) {
                 run_log_fast("delay %dms", ms);
                 usleep((useconds_t)ms * 1000u);
@@ -1698,6 +1730,7 @@ int main(void) {
             if (skip_hen && is_hen_elf(line)) {
                 run_log_fast("skip_hen %s", line);
                 skip_count++;
+                last_step_skipped = 1;
                 continue;
             }
             if (!resolve_payload_path(line, elf_path, sizeof(elf_path),
@@ -1710,6 +1743,7 @@ int main(void) {
                 }
                 run_log_fast("skip optional invalid/missing %s", line);
                 skip_count++;
+                last_step_skipped = 1;
                 continue;
             }
             if (from_pldmgr) {
@@ -1717,6 +1751,8 @@ int main(void) {
             }
             target_elf = resolved_elf[0] ? resolved_elf : line;
         }
+
+        last_step_skipped = 0;
 
         /* Prevent duplicate kstuff*.elf inside a single profile without blocking
          * subsequent daemons (OnionHEN.elf, ps5debug-NG.elf, pldmgr.elf). */
@@ -1790,12 +1826,14 @@ int main(void) {
             launch_title_uri(launch_title);
         }
 
-        if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
+        if (!fan_watchdog_started &&
+            fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
             int prev_c = -1, ver_c = -1;
             int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
             run_log("fan_target post target=%dC prev=%dC verified=%dC rc=%d (starting watchdog)",
                     fan_target_c, prev_c, ver_c, frc);
-            start_fan_watchdog(fan_target_c);
+            start_fan_watchdog(fan_target_c, NULL);
+            fan_watchdog_started = 1;
         }
     }
 
