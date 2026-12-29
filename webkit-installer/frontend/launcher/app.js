@@ -1,11 +1,8 @@
-// Vice Machine Beta Launcher UI (VMCH00001 :18184)
+// Vice Machine Launcher UI (VMCH00001 :18184) — Ultra-Light 4-Icon Minimalist Edition
 // Author: @ThePajaXD (MIT License)
 //
-// Features:
-// - 3-second zero-input default profile countdown (DualSense D-Pad / L1-R1 / Cross / Circle)
-// - /data/vice_machine/ isolated profile selection (strictly standalone)
-// - Anti-Double-kstuff Warm Boot Guard: blocks kstuff/OnionHEN re-injection and shows
-//   safe action menu (Lanzar solo Leonida / Abrir GTA VI PPSA38500 / Volver al menu)
+// Zero PNG bitmap decoding, pure inline SVG icons, 10 Hz gamepad polling (stopped on launch),
+// no global fetch hook, and minimal DOM/log footprint to maximize PS5 WebKit RAM headroom.
 (function () {
   'use strict';
   var output = document.getElementById('console');
@@ -29,30 +26,49 @@
   var PROFILES = [
     {
       id: '01_vicefx_fsr4_lite.txt',
-      name: 'ViceFX FSR4 Lite (sin FG)',
-      tag: '120Hz · DEFAULT',
-      desc: 'Base Orbis + ViceFX FSR4 (1080p→1440p, 120Hz, fg=0, Anti-Lag) → GTA VI'
+      name: 'FSR4 Lite',
+      tag: '120Hz · Base',
+      desc: 'ViceFX FSR4 Lite (1080p→1440p, 120Hz, fg=0, Anti-Lag) → GTA VI',
+      icon: [['path', { d: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z' }]]
     },
     {
       id: '02_vicetuner_40fps.txt',
-      name: 'ViceTuner 40 FPS nativo',
+      name: '40 FPS',
       tag: '120Hz · 936p',
-      desc: 'Base Orbis + ViceTuner (1664×936, 40 FPS, 120Hz LFC, fg=0) → GTA VI'
+      desc: 'ViceTuner nativo (1664×936, 40 FPS, 120Hz LFC, fg=0) → GTA VI',
+      icon: [
+        ['path', { d: 'M4 17a8 8 0 1 1 16 0' }],
+        ['path', { d: 'M12 17l4.2-4.8' }],
+        ['circle', { cx: '12', cy: '17', r: '1.2' }]
+      ]
     },
     {
       id: '03_vicefx_leonida.txt',
-      name: 'ViceFX FSR4 Lite + Leonida',
-      tag: '120Hz · MOD MENU',
-      desc: 'Base Orbis + ViceFX FSR4 (120Hz, fg=0) + @leonida (auto-detect) → GTA VI'
+      name: 'Leonida',
+      tag: 'FSR4 + Mod',
+      desc: 'ViceFX FSR4 Lite (120Hz, fg=0) + @leonida auto-detect → GTA VI',
+      icon: [
+        ['path', { d: 'M4 7h3M11 7h9M4 12h9M17 12h3M4 17h5M13 17h7' }],
+        ['circle', { cx: '9', cy: '7', r: '2' }],
+        ['circle', { cx: '15', cy: '12', r: '2' }],
+        ['circle', { cx: '11', cy: '17', r: '2' }]
+      ]
     },
     {
       id: '04_orbis_clean.txt',
-      name: 'Orbis OS limpio (otros juegos)',
-      tag: 'ORBIS OS',
-      desc: 'ftpsrv → kstuff → OnionHEN → ps5debug-NG → vrr-on → pldmgr (vuelve al Home)'
+      name: 'Orbis OS',
+      tag: 'Limpio',
+      desc: 'ftpsrv → kstuff → OnionHEN → ps5debug-NG → vrr-on → pldmgr (vuelve al Home)',
+      icon: [
+        ['rect', { x: '4', y: '4', width: '6.5', height: '6.5', rx: '1.5' }],
+        ['rect', { x: '13.5', y: '4', width: '6.5', height: '6.5', rx: '1.5' }],
+        ['rect', { x: '4', y: '13.5', width: '6.5', height: '6.5', rx: '1.5' }],
+        ['rect', { x: '13.5', y: '13.5', width: '6.5', height: '6.5', rx: '1.5' }]
+      ]
     }
   ];
 
+  var SVG_NS = 'http://www.w3.org/2000/svg';
   function el(tag, id, parent, text, className) {
     var node = document.createElement(tag);
     if (id) node.id = id;
@@ -62,58 +78,53 @@
     return node;
   }
 
-  var loader = el('main', 'loader', document.body);
-
-  // Header (uses AppCache-cached /brand-icon.png — mirrors /data/vice_machine/icon0.png on PS5,
-  // with clean monochrome SVG fallback if unavailable)
-  var brandBar = el('header', 'brandBar', loader);
-  var brandLeft = el('div', null, brandBar, null, 'brand-left');
-  function createFallbackSvg() {
-    var svgNS = 'http://www.w3.org/2000/svg';
-    var svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('id', 'brandLogo');
-    svg.setAttribute('viewBox', '0 0 1200 1200');
+  function makeSvg(viewBox, specs, id, className, strokeMode) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    if (id) svg.setAttribute('id', id);
+    if (className) svg.setAttribute('class', className);
+    svg.setAttribute('viewBox', viewBox);
     svg.setAttribute('aria-hidden', 'true');
-    [
-      ['rect', { width: 1200, height: 1200, fill: '#000000' }],
-      ['rect', { x: 96, y: 96, width: 1008, height: 1008, rx: 140, fill: 'none', stroke: '#ffffff', 'stroke-width': 28 }],
-      ['polygon', { points: '240,320 355,320 480,695 605,320 720,320 535,830 425,830', fill: '#ffffff' }],
-      ['rect', { x: 775, y: 320, width: 120, height: 510, fill: '#ffffff' }],
-      ['rect', { x: 240, y: 900, width: 655, height: 28, rx: 14, fill: '#ffffff' }]
-    ].forEach(function (spec) {
-      var shape = document.createElementNS(svgNS, spec[0]);
-      for (var k in spec[1]) shape.setAttribute(k, String(spec[1][k]));
+    if (strokeMode) {
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.75');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+    }
+    for (var i = 0; i < specs.length; i++) {
+      var shape = document.createElementNS(SVG_NS, specs[i][0]);
+      var attrs = specs[i][1];
+      for (var k in attrs) shape.setAttribute(k, String(attrs[k]));
       svg.appendChild(shape);
-    });
+    }
     return svg;
   }
-  var logoImg = document.createElement('img');
-  logoImg.id = 'brandLogo';
-  logoImg.width = 56;
-  logoImg.height = 56;
-  logoImg.decoding = 'async';
-  logoImg.src = '/brand-icon.png';
-  logoImg.alt = 'Vice Machine';
-  logoImg.onerror = function () {
-    if (logoImg.parentNode) logoImg.parentNode.replaceChild(createFallbackSvg(), logoImg);
-  };
-  brandLeft.appendChild(logoImg);
+
+  var loader = el('main', 'loader', document.body);
+
+  // Header — pure inline SVG monogram (zero PNG decode / zero bitmap RAM)
+  var brandBar = el('header', 'brandBar', loader);
+  var brandLeft = el('div', null, brandBar, null, 'brand-left');
+  brandLeft.appendChild(makeSvg('0 0 1200 1200', [
+    ['rect', { width: 1200, height: 1200, fill: '#000000' }],
+    ['polygon', { points: '240,300 355,300 480,685 605,300 720,300 535,840 425,840', fill: '#ffffff' }],
+    ['rect', { x: 775, y: 300, width: 120, height: 540, fill: '#ffffff' }],
+    ['rect', { x: 240, y: 905, width: 655, height: 32, rx: 16, fill: '#ffffff' }]
+  ], 'brandLogo', null, false));
 
   var brandText = el('div', null, brandLeft);
   var titleRow = el('div', 'brandTitle', brandText, 'Vice Machine');
-  el('span', null, titleRow, 'BETA', 'beta-pill');
-  el('div', 'brandMeta', brandText,
-    'VMCH00001 · :18184 · ' + DATA_DIR + '/ · @ThePajaXD' +
-    (PAGE.version ? ' · v' + PAGE.version : ''));
+  el('span', null, titleRow, PAGE.version ? 'v' + PAGE.version : 'BETA', 'beta-pill');
+  el('div', 'brandMeta', brandText, 'VMCH00001 · :18184 · ' + DATA_DIR + '/');
 
-  // Profile selector
+  // 4-Icon Minimalist Profile Grid
   var profileSection = el('section', 'profileSection', loader);
   var sectionHead = el('div', null, profileSection, null, 'section-head');
-  el('span', null, sectionHead, 'Perfiles GTA VI (' + GAME_TITLE_ID + ')');
+  el('span', null, sectionHead, 'Perfiles (' + GAME_TITLE_ID + ')');
   var countdownBadge = el('span', 'countdownBadge', sectionHead, 'Arranque en ' + DEFAULT_COUNTDOWN + 's');
-  var profileList = el('div', 'profileList', profileSection);
+  var profileGrid = el('div', 'profileGrid', profileSection);
+  var profileSummary = el('div', 'profileSummary', profileSection, '');
 
-  // Restore last selected profile
   var selectedIdx = 0;
   try {
     var savedId = window.localStorage.getItem(STORAGE_KEY);
@@ -125,12 +136,11 @@
   } catch (e) { }
 
   var profileCards = PROFILES.map(function (profile, idx) {
-    var btn = el('button', null, profileList, null, 'profile-card');
+    var btn = el('button', null, profileGrid, null, 'profile-tile');
     btn.type = 'button';
-    var info = el('div', null, btn);
-    el('div', null, info, profile.name, 'profile-name');
-    el('div', null, info, profile.desc, 'profile-desc');
-    el('span', null, btn, profile.tag, 'profile-tag');
+    btn.appendChild(makeSvg('0 0 24 24', profile.icon, null, 'tile-icon', true));
+    el('span', null, btn, profile.name, 'tile-name');
+    el('span', null, btn, profile.tag, 'tile-tag');
     btn.onclick = function () {
       if (mode !== 'select') return;
       selectProfile(idx, true);
@@ -149,14 +159,14 @@
   var guardText = el('div', 'guardText', guardPanel,
     'Entorno ya activo en la consola. Se bloquearon kstuff.elf y OnionHEN.elf para evitar kernel panic.');
   var guardTelemetry = el('div', 'guardTelemetry', guardPanel,
-    'Estado: kstuff/OnionHEN bloqueados · Ruta segura: ' + DATA_DIR + '/payloads/ · Objetivo: ' + GAME_TITLE_ID);
+    'kstuff/OnionHEN bloqueados · Ruta: ' + DATA_DIR + '/payloads/ · ' + GAME_TITLE_ID);
   var guardActions = el('div', 'guardActions', guardPanel);
   var btnLeonida = el('button', 'btnLeonida', guardActions, 'Lanzar solo Leonida', 'guard-btn primary');
   var btnLaunchGame = el('button', 'btnLaunchGame', guardActions, 'Abrir GTA VI (' + GAME_TITLE_ID + ')', 'guard-btn');
   var btnRestartGame = el('button', 'btnRestartGame', guardActions, 'Reiniciar GTA VI', 'guard-btn');
-  var btnReturnMenu = el('button', 'btnReturnMenu', guardActions, 'Volver al menú / Logs', 'guard-btn');
-  [btnLeonida, btnLaunchGame, btnRestartGame, btnReturnMenu].forEach(function (b) { b.type = 'button'; });
+  var btnReturnMenu = el('button', 'btnReturnMenu', guardActions, 'Logs', 'guard-btn');
   var guardButtons = [btnLeonida, btnLaunchGame, btnRestartGame, btnReturnMenu];
+  for (var gb = 0; gb < guardButtons.length; gb++) guardButtons[gb].type = 'button';
   var guardIdx = 0;
 
   // Progress bar
@@ -170,7 +180,7 @@
 
   // Controls hint bar
   var hints = el('div', 'controlsHint', loader);
-  el('span', null, hints, 'Stick / D-Pad / L1-R1: Perfil');
+  el('span', null, hints, '←/→ · L1/R1: Perfil');
   el('span', null, hints, 'L2/R2: Cuenta');
   el('span', null, hints, 'X: Lanzar');
   el('span', null, hints, 'O: Pausar');
@@ -218,11 +228,12 @@
 
   function renderSelection() {
     for (var i = 0; i < profileCards.length; i++) {
-      var cls = 'profile-card';
+      var cls = 'profile-tile';
       if (i === selectedIdx) cls += ' selected';
       if (mode === 'launching' && i === selectedIdx) cls += ' launching';
       profileCards[i].className = cls;
     }
+    profileSummary.textContent = PROFILES[selectedIdx].desc;
   }
 
   function renderGuardFocus() {
@@ -236,10 +247,10 @@
     if (mode !== 'select') return;
     if (paused) {
       countdownBadge.className = 'paused';
-      countdownBadge.textContent = 'Pausado · Pulsa X para lanzar';
+      countdownBadge.textContent = 'Pausado · X para lanzar';
     } else {
       countdownBadge.className = '';
-      countdownBadge.textContent = 'Arranque automático en ' + remaining + 's';
+      countdownBadge.textContent = 'Arranque en ' + remaining + 's';
     }
   }
 
@@ -275,7 +286,7 @@
     }
     renderSelection();
     renderCountdown();
-    update(Math.max(percent, 10), 'Perfil seleccionado: ' + PROFILES[selectedIdx].name);
+    update(Math.max(percent, 10), 'Perfil: ' + PROFILES[selectedIdx].name);
   }
 
   function cycleCountdown(delta) {
@@ -325,7 +336,7 @@
     countdownBadge.textContent = 'Ejecutando…';
     renderSelection();
     var chosen = PROFILES[selectedIdx];
-    update(24, 'Lanzando perfil: ' + chosen.name + ' (' + DATA_DIR + '/profiles/' + chosen.id + ')…', 'running');
+    update(24, 'Lanzando ' + chosen.name + ' (' + chosen.id + ')…', 'running');
     if (typeof selectionResolve === 'function') {
       var cb = selectionResolve;
       selectionResolve = null;
@@ -352,7 +363,7 @@
     btnLeonida.disabled = incoming.canLeonida === false;
     guardIdx = btnLeonida.disabled ? 1 : 0;
     renderGuardFocus();
-    update(100, 'Arranque en caliente detectado — kstuff y OnionHEN bloqueados por seguridad.', 'warn');
+    update(100, 'Arranque en caliente detectado — kstuff y OnionHEN bloqueados.', 'warn');
   }
 
   function dispatchSlotAction(slotId) {
@@ -384,10 +395,10 @@
           update(85, 'Error lanzando Leonida: ' + (err && err.message ? err.message : err), 'error');
         });
       } else if (dispatchSlotAction('ACTION:LEONIDA')) {
-        update(92, 'Enviando ACTION:LEONIDA a vice_runner.elf (:9021)…', 'running');
+        update(92, 'Enviando ACTION:LEONIDA…', 'running');
       } else {
         btnLeonida.disabled = false;
-        update(100, 'Reabre Vice Machine o usa Payload Manager para lanzar Leonida.', 'warn');
+        update(100, 'Reabre Vice Machine o usa Payload Manager.', 'warn');
       }
     } else if (idx === 1) {
       if (btnLaunchGame.disabled) return;
@@ -395,7 +406,7 @@
       update(95, 'Abriendo GTA VI (' + GAME_TITLE_ID + ')…', 'running');
       if (typeof guardCallbacks.onLaunchGame === 'function') {
         Promise.resolve(guardCallbacks.onLaunchGame(GAME_TITLE_ID)).then(function () {
-          update(100, 'GTA VI (' + GAME_TITLE_ID + ') lanzado.', 'done');
+          update(100, 'GTA VI lanzado.', 'done');
         }, function (err) {
           btnLaunchGame.disabled = false;
           update(95, 'Error abriendo GTA VI: ' + (err && err.message ? err.message : err), 'error');
@@ -410,13 +421,13 @@
       update(90, 'Reiniciando GTA VI (' + GAME_TITLE_ID + ')…', 'running');
       if (typeof guardCallbacks.onRestartGame === 'function') {
         Promise.resolve(guardCallbacks.onRestartGame(GAME_TITLE_ID)).then(function () {
-          update(100, 'GTA VI (' + GAME_TITLE_ID + ') reiniciado.', 'done');
+          update(100, 'GTA VI reiniciado.', 'done');
         }, function (err) {
           btnRestartGame.disabled = false;
           update(90, 'Error reiniciando GTA VI: ' + (err && err.message ? err.message : err), 'error');
         });
       } else if (dispatchSlotAction('ACTION:RESTART_GAME')) {
-        update(95, 'Enviando ACTION:RESTART_GAME a vice_runner.elf (:9021)…', 'running');
+        update(95, 'Enviando ACTION:RESTART_GAME…', 'running');
       } else {
         btnRestartGame.disabled = false;
         update(100, 'Reabre Vice Machine para reiniciar GTA VI.', 'warn');
@@ -434,13 +445,12 @@
   btnRestartGame.onclick = function () { guardIdx = 2; renderGuardFocus(); runGuardAction(2); };
   btnReturnMenu.onclick = function () { guardIdx = 3; renderGuardFocus(); runGuardAction(3); };
 
-  // Keyboard support (for desktop testing + USB keyboard on PS5)
   window.addEventListener('keydown', function (ev) {
     var key = ev.key || '';
     if (key === 'l' || key === 'L') { toggleLogs(); return; }
     if (mode === 'select') {
-      if (key === 'ArrowUp' || key === 'ArrowLeft') { ev.preventDefault(); selectProfile(selectedIdx - 1, true); }
-      else if (key === 'ArrowDown' || key === 'ArrowRight') { ev.preventDefault(); selectProfile(selectedIdx + 1, true); }
+      if (key === 'ArrowLeft' || key === 'ArrowUp') { ev.preventDefault(); selectProfile(selectedIdx - 1, true); }
+      else if (key === 'ArrowRight' || key === 'ArrowDown') { ev.preventDefault(); selectProfile(selectedIdx + 1, true); }
       else if (key === 'Enter' || key === ' ') { ev.preventDefault(); commitProfile(); }
       else if (key === 'Escape') { ev.preventDefault(); togglePause(); }
     } else if (mode === 'guard') {
@@ -459,9 +469,7 @@
     }
   });
 
-  // DualSense Gamepad polling (standard W3C Gamepad mapping on PS5 WebKit).
-  // Polls at 20 Hz via setInterval only during interactive states ('select' / 'guard')
-  // so WebKit GC churn is minimized on cold boot and 0% CPU is spent during exploit/ELF handoff.
+  // DualSense Gamepad polling at 10 Hz (100 ms) only during interactive states ('select' / 'guard').
   var prevButtons = new Uint8Array(18);
   var prevStickX = 0;
   var prevStickY = 0;
@@ -503,29 +511,27 @@
         prevStickX = sx;
         prevStickY = sy;
 
-        var up = buttonEdge(b, 12) || buttonEdge(b, 4) || stickUp;      // D-Pad Up, L1, Left Stick Up
-        var down = buttonEdge(b, 13) || buttonEdge(b, 5) || stickDown;  // D-Pad Down, R1, Left Stick Down
-        var left = buttonEdge(b, 14) || stickLeft;                      // D-Pad Left, Left Stick Left
-        var right = buttonEdge(b, 15) || stickRight;                    // D-Pad Right, Left Stick Right
-        var cross = buttonEdge(b, 0);                                   // Cross
-        var circle = buttonEdge(b, 1);                                  // Circle
-        var triangle = buttonEdge(b, 3);                                // Triangle
-        var l2 = buttonEdge(b, 6);                                      // L2
-        var r2 = buttonEdge(b, 7);                                      // R2
+        var prev = buttonEdge(b, 14) || buttonEdge(b, 12) || buttonEdge(b, 4) || stickLeft || stickUp;
+        var next = buttonEdge(b, 15) || buttonEdge(b, 13) || buttonEdge(b, 5) || stickRight || stickDown;
+        var cross = buttonEdge(b, 0);
+        var circle = buttonEdge(b, 1);
+        var triangle = buttonEdge(b, 3);
+        var l2 = buttonEdge(b, 6);
+        var r2 = buttonEdge(b, 7);
 
         if (triangle) toggleLogs();
         if (mode === 'select') {
-          if (up || left) selectProfile(selectedIdx - 1, true);
-          else if (down || right) selectProfile(selectedIdx + 1, true);
+          if (prev) selectProfile(selectedIdx - 1, true);
+          else if (next) selectProfile(selectedIdx + 1, true);
           else if (l2) cycleCountdown(-1);
           else if (r2) cycleCountdown(1);
           else if (cross) commitProfile();
           else if (circle) togglePause();
         } else if (mode === 'guard') {
-          if (up || left) {
+          if (prev) {
             guardIdx = (guardIdx - 1 + guardButtons.length) % guardButtons.length;
             renderGuardFocus();
-          } else if (down || right) {
+          } else if (next) {
             guardIdx = (guardIdx + 1) % guardButtons.length;
             renderGuardFocus();
           } else if (cross) {
@@ -536,15 +542,13 @@
     } catch (e) { }
   }
   function startGamepad() {
-    if (gamepadTimerId) return;
-    if (mode !== 'select' && mode !== 'guard') return;
-    gamepadTimerId = setInterval(pollGamepad, 50);
+    if (gamepadTimerId || (mode !== 'select' && mode !== 'guard')) return;
+    gamepadTimerId = setInterval(pollGamepad, 100);
   }
   window.addEventListener('gamepadconnected', startGamepad);
   startGamepad();
 
-  // Patch VMCH_PROFILE_SLOT in-place inside vice-runner ELF ArrayBuffer with
-  // the chosen profile (used directly by autoloader.js without extra Response copy).
+  // Patch VMCH_PROFILE_SLOT in-place inside vice-runner ELF ArrayBuffer (zero extra copies).
   var SLOT_PREFIX = 'VMCH_PROFILE_SLOT:';
   var SLOT_TOTAL = 128;
   var SLOT_NEEDLE = new Uint8Array(SLOT_PREFIX.length);
@@ -565,10 +569,7 @@
       if (match) { found = pos; break; }
       pos += 1;
     }
-    if (found < 0) {
-      el('div', null, output, '[VMCH] Aviso: VMCH_PROFILE_SLOT no encontrado; usando DEFAULT', 'log-line log-warn');
-      return buffer;
-    }
+    if (found < 0) return buffer;
     var text = SLOT_PREFIX + String(slotValue || 'DEFAULT');
     var maxChars = SLOT_TOTAL - 1;
     for (var k = 0; k < SLOT_TOTAL; k++) {
@@ -577,7 +578,6 @@
     return buffer;
   }
 
-  // Public runtime bridge consumed by payload runner
   window.ViceMachineUI = {
     dataDir: DATA_DIR,
     gameTitleId: GAME_TITLE_ID,
@@ -601,31 +601,6 @@
     setProgress: update
   };
 
-  // Compatibility fallback ONLY for legacy callers passing ?slot=... on vice-runner ELF.
-  if (typeof window.fetch === 'function') {
-    var nativeFetch = window.fetch.bind(window);
-    window.fetch = function (input, init) {
-      var url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (/vice-runner(?:-[^/]*)?\.elf\?/.test(url)) {
-        var slotMatch = /[?&]slot=([^&]+)/.exec(url);
-        var cleanUrl = url.replace(/\?.*$/, '');
-        var slotVal = slotMatch ? decodeURIComponent(slotMatch[1]) : 'DEFAULT';
-        return nativeFetch(cleanUrl, init).then(function (resp) {
-          if (!resp.ok) return resp;
-          return resp.arrayBuffer().then(function (buf) {
-            var patched = patchRunnerSlot(buf, slotVal);
-            return new Response(patched, {
-              status: resp.status,
-              statusText: resp.statusText,
-              headers: resp.headers
-            });
-          });
-        });
-      }
-      return nativeFetch(input, init);
-    };
-  }
-
   function readLine(line) {
     var text = line.textContent || '';
     var error = /(?:^|\s)log-(?:error|minus)(?:\s|$)/.test(line.className);
@@ -639,7 +614,7 @@
       } else if (mode !== 'guard') {
         mode = 'done';
         stopGamepad();
-        update(100, 'Runner activo — cargando cadena y cerrando al terminar…', 'done');
+        update(100, 'Runner activo — cargando cadena…', 'done');
       }
       observer.disconnect();
       return;
@@ -658,10 +633,10 @@
       return;
     }
     if (finished || mode === 'guard') return;
-    if (/Autoload: sent \d+ bytes/.test(text)) update(94, 'Payload enviado correctamente…');
-    else if (/Staging and sending|Autoload: staging/i.test(text)) update(82, 'Enviando payloads desde ' + DATA_DIR + '/…');
+    if (/Autoload: sent \d+ bytes/.test(text)) update(94, 'Payload enviado…');
+    else if (/Staging and sending|Autoload: staging/i.test(text)) update(82, 'Enviando payloads…');
     else if (/completed|Created bin thread|we are root/i.test(text)) update(68, 'Entorno listo en :9021…');
-    else if (/userland ready/i.test(text)) update(35, 'Motor WebKit listo…');
+    else if (/userland ready/i.test(text)) update(35, 'Motor listo…');
   }
 
   var observer = new MutationObserver(function (records) {
@@ -671,20 +646,21 @@
       while (node && node.parentNode !== output) node = node.parentNode;
       if (node && changed.indexOf(node) < 0) changed.push(node);
     }
-    records.forEach(function (record) {
-      if (record.target === output) {
-        for (var i = 0; i < record.addedNodes.length; i++) remember(record.addedNodes[i]);
-      } else remember(record.target);
-    });
-    changed.forEach(readLine);
-    while (output.children.length > 20) output.removeChild(output.firstElementChild);
-    wrapper.scrollTop = wrapper.scrollHeight;
+    for (var r = 0; r < records.length; r++) {
+      var rec = records[r];
+      if (rec.target === output) {
+        for (var i = 0; i < rec.addedNodes.length; i++) remember(rec.addedNodes[i]);
+      } else remember(rec.target);
+    }
+    for (var c = 0; c < changed.length; c++) readLine(changed[c]);
+    while (output.children.length > 8) output.removeChild(output.firstElementChild);
+    if (loader.className.indexOf('show-log') >= 0) wrapper.scrollTop = wrapper.scrollHeight;
   });
   observer.observe(output, {
     childList: true, subtree: true, attributes: true, attributeFilter: ['class']
   });
 
   renderSelection();
-  update(12, 'Vice Machine listo — perfil: ' + PROFILES[selectedIdx].name);
+  update(12, 'Listo — ' + PROFILES[selectedIdx].name);
   startCountdown();
 })();

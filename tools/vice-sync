@@ -902,7 +902,7 @@ def fetch_ps5_status(client) -> dict:
         if lfcd_raw:
             lfcd_lines = [ln.strip() for ln in lfcd_raw.decode("utf-8", errors="replace").splitlines() if ln.strip()]
             if lfcd_lines:
-                vm = re.search(r"LFC daemon\s+(v\S+)", lfcd_lines[0])
+                vm = re.search(r"LFC daemon\s+(\S+)", lfcd_lines[0])
                 if vm:
                     vrr_info["version"] = vm.group(1)
                 vrr_info["last_line"] = lfcd_lines[-1]

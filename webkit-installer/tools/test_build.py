@@ -110,6 +110,8 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "@leonida")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "profile-tile")
+    assert_not_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "/brand-icon.png")
     assert_contains(os.path.join(ROOT, "frontend/pointer/index.html"), "[[MAX_FW_PLACEHOLDER]]")
     assert_contains(os.path.join(ROOT, "frontend/installer/installer.js"), "[[MAX_FW_PLACEHOLDER]]")
 
