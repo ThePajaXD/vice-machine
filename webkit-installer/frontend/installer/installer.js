@@ -96,6 +96,19 @@
       .then(function (response) { return response.text(); })
       .then(function (marker) {
         if (marker.trim() !== version) throw new Error('Caché incompleto. Vuelve a ejecutar el instalador.');
+        status.textContent = 'Sincronizando perfiles y payloads…';
+        detail.textContent = 'Verificando /data/vice_machine/ y descargando ELFs faltantes (si hay internet)…';
+        return fetch('/sync-payloads').then(function (r) {
+          return r.ok ? r.json() : null;
+        }).catch(function () { return null; });
+      })
+      .then(function (syncInfo) {
+        status.textContent = 'Instalando Vice Machine (VMCH00001)…';
+        if (syncInfo && syncInfo.downloaded > 0) {
+          detail.textContent = 'Descargados ' + syncInfo.downloaded + ' payload(s). Registrando app en el menú principal…';
+        } else {
+          detail.textContent = 'Caché offline verificado en :18184. Registrando app en el menú principal…';
+        }
         return fetch('/install');
       })
       .then(function (response) {

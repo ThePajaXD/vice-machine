@@ -20,6 +20,7 @@
 #include "file_registry.h"
 #include "inflate.h"
 #include "app_installer.h"
+#include "payload_fetcher.h"
 #include "webkit_cleaner.h"
 #include "simulate_corrupt.h"
 
@@ -139,15 +140,35 @@ static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path
     free(inflated);
 }
 
-/* Zero-PC first-time setup: create /data/vice_machine/{profiles,payloads} and
- * seed default config.json + 4 profile templates embedded in the installer ELF
- * without touching any existing user configuration. */
+/* Touch an empty marker file only if neither it nor conflicting markers exist. */
+static void touch_flag_if_clean(const char *path, const char *conflict1, const char *conflict2) {
+    struct stat st;
+    if (stat(path, &st) == 0)
+        return;
+    if (conflict1 && stat(conflict1, &st) == 0)
+        return;
+    if (conflict2 && stat(conflict2, &st) == 0)
+        return;
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        fclose(f);
+        installer_log("[VMCH] Created flag %s\n", path);
+    }
+}
+
+/* Zero-PC first-time setup: create /data/vice_machine/{profiles,payloads},
+ * /data/viceFx, and /data/ps5-vrr-unlock, seeding default config.json, 4
+ * profile templates, surgical Game graphics (7 rows), payload_sources.json,
+ * and VRR lfc-takeover without touching any existing user configuration. */
 static void bootstrap_vice_machine_data_dir(void) {
     mkdir(VMCH_DATA_DIR, 0777);
     mkdir(VMCH_DATA_DIR "/profiles", 0777);
     mkdir(VMCH_DATA_DIR "/payloads", 0777);
+    mkdir("/data/viceFx", 0777);
+    mkdir("/data/ps5-vrr-unlock", 0777);
 
     bootstrap_file_if_missing("/bootstrap/config.json", VMCH_DATA_DIR "/config.json");
+    bootstrap_file_if_missing("/bootstrap/payload_sources.json", VMCH_DATA_DIR "/payload_sources.json");
     bootstrap_file_if_missing("/bootstrap/01_vicefx_fsr4_lite.txt",
                               VMCH_DATA_DIR "/profiles/01_vicefx_fsr4_lite.txt");
     bootstrap_file_if_missing("/bootstrap/02_vicetuner_40fps.txt",
@@ -156,6 +177,11 @@ static void bootstrap_vice_machine_data_dir(void) {
                               VMCH_DATA_DIR "/profiles/03_vicefx_leonida.txt");
     bootstrap_file_if_missing("/bootstrap/04_orbis_clean.txt",
                               VMCH_DATA_DIR "/profiles/04_orbis_clean.txt");
+    bootstrap_file_if_missing("/bootstrap/ps5-fg-game-graphics.txt",
+                              "/data/viceFx/ps5-fg-game-graphics.txt");
+    touch_flag_if_clean("/data/ps5-vrr-unlock/lfc-takeover",
+                        "/data/ps5-vrr-unlock/lfc-native",
+                        "/data/ps5-vrr-unlock/lfc-takeover.disabled");
 }
 
 #define CORS_ORIGIN "*"
@@ -215,7 +241,20 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
     int cache_allowed = firmware_supported(conn);
     int entry_page = strcmp(url, ROUTE_INDEX) == 0 || strcmp(url, ROUTE_INDEX_HTML) == 0;
 
-    if (strcmp(url, ROUTE_INSTALL) == 0) {
+    if (strcmp(url, ROUTE_SYNC_PAYLOADS) == 0) {
+        allow_cors = 0;
+        bootstrap_vice_machine_data_dir();
+        PayloadSyncStats stats;
+        payload_fetcher_sync_missing(&stats);
+        char body[160];
+        int n = snprintf(body, sizeof(body),
+                         "{\"present\":%d,\"downloaded\":%d,\"failed\":%d,\"offline\":%d}\n",
+                         stats.present, stats.downloaded, stats.failed, stats.offline);
+        resp = MHD_create_response_from_buffer((size_t)(n > 0 ? n : 0), body,
+                                               MHD_RESPMEM_MUST_COPY);
+        MHD_add_response_header(resp, "Content-Type", "application/json");
+        http_status = MHD_HTTP_OK;
+    } else if (strcmp(url, ROUTE_INSTALL) == 0) {
         allow_cors = 0;
         int err = installer_install_app_if_needed();
         if (err == 0) {

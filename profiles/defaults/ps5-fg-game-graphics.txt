@@ -1,0 +1,10 @@
+# ViceFX Game graphics — Fase 2 Quirúrgica 1080p->1440p (objetivo 45-50 FPS sin pérdida visual notable)
+# Recorta RT BVH, sombras secundarias y cargas GPU altas (high->medium);
+# mantiene intactos GI, reflejos, volumétricas, agua, LOD, texturas y sombras del sol.
+bvh_quality = low
+shadow_grass_shadows = low
+shadow_alpha_shadow_quality = low
+local_shadow_quality = medium
+tessellation = medium
+hair_simulation_quality = medium
+ssro_sample_count = 1

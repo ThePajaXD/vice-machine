@@ -43,6 +43,12 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "confirm=all-webkit-apps")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "apply_custom_icon_if_present")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "bootstrap_vice_machine_data_dir")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "ROUTE_SYNC_PAYLOADS")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "ps5-fg-game-graphics.txt")
+    assert_contains(os.path.join(ROOT, "src", "http_server.c"), "lfc-takeover")
+    assert_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), "payload_fetcher_sync_missing")
+    assert_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), "sceHttp2SendRequest")
+    assert_not_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), "/data/ps5_autoloader")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "active_log_waiters")
     assert_contains(os.path.join(ROOT, "src", "http_server.c"), "VMCH_MAX_CACHE_FW")
     assert_not_contains(os.path.join(ROOT, "src", "main.c"), "/data/ps5_autoloader")
@@ -98,6 +104,7 @@ def main():
         assert_not_contains(fpath, "/data/ps5_autoloader")
 
     assert_contains(os.path.join(ROOT, "frontend/installer/installer.js"), "confirm=all-webkit-apps")
+    assert_contains(os.path.join(ROOT, "frontend/installer/installer.js"), "/sync-payloads")
     assert_contains(os.path.join(ROOT, "frontend/launcher/index.html"), "PPSA38500")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "enterWarmBootGuard")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "stopGamepad")
@@ -127,6 +134,11 @@ def main():
     assert cfg["auto_launch_title"] == "PPSA38500"
     assert cfg["leonida_elf"] == "LeonidaLoader_v0.7.1.elf"
     assert cfg["data_dir"] == "/data/vice_machine"
+    assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
+    sources = json.loads(open(os.path.join(profiles_dir, "defaults", "payload_sources.json"), encoding="utf-8").read())
+    assert len(sources["payloads"]) >= 6
+    for src in sources["payloads"]:
+        assert src["url"].startswith("https://"), f"Non-HTTPS URL: {src}"
 
     for pname in (
         "01_vicefx_fsr4_lite.txt",

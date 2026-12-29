@@ -22,8 +22,8 @@ LOCAL_MHD_INC := $(if $(wildcard third_party/libmicrohttpd/include/microhttpd.h)
 CFLAGS := -Os -Wall -ffunction-sections -fdata-sections -Iinclude -I$(INSTALLER_COMMON) $(LOCAL_MHD_INC) "-I$(TARGET)/include"
 LDFLAGS := -Wl,--gc-sections
 LIBS := $(if $(LOCAL_MHD_LIB),$(LOCAL_MHD_LIB),"$(TARGET)/lib/libmicrohttpd.a") "-L$(TARGET)/lib" -lpthread \
-        -lSceNetCtl -lSceUserService -lSceSystemService -lSceAppInstUtil
-SRCS := src/main.c src/http_server.c $(INSTALLER_COMMON_SRCS)
+        -lSceNet -lSceNetCtl -lSceSsl -lSceHttp2 -lSceUserService -lSceSystemService -lSceAppInstUtil
+SRCS := src/main.c src/http_server.c src/payload_fetcher.c $(INSTALLER_COMMON_SRCS)
 ELF := installer.elf
 
 export BUILD_TYPE ?= stable
@@ -100,6 +100,8 @@ registry: version page icons $(INSTALLER_LOGO)
 	cp frontend/pointer/index.html $(STAGE)/app/index.html
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
 	cp ../profiles/config.json $(STAGE)/bootstrap/config.json
+	cp ../profiles/defaults/payload_sources.json $(STAGE)/bootstrap/payload_sources.json
+	cp ../profiles/defaults/ps5-fg-game-graphics.txt $(STAGE)/bootstrap/ps5-fg-game-graphics.txt
 	cp ../profiles/*.txt $(STAGE)/bootstrap/
 	@echo "$(BUILD_VERSION)" > $(STAGE)/VERSION
 	$(PYTHON) tools/gen_file_registry.py $(STAGE) $(word 1,$(REGISTRY)) $(word 2,$(REGISTRY))

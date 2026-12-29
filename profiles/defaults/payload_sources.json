@@ -1,0 +1,46 @@
+{
+  "schema": "vice-machine-payload-sources/v1",
+  "note": "Official upstream/mirror HTTPS URLs fetched on-console only when a payload is missing from both /data/vice_machine/payloads/ and /data/pldmgr/payloads/.",
+  "payloads": [
+    {
+      "name": "ftpsrv.elf",
+      "critical": true,
+      "url": "https://github.com/ps5-payload-dev/ftpsrv/releases/download/v0.23/ftpsrv-ps5.elf"
+    },
+    {
+      "name": "kstuff.elf",
+      "critical": true,
+      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/kstuff-ng_v1.06.elf"
+    },
+    {
+      "name": "OnionHEN.elf",
+      "critical": true,
+      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.0.0-beta10.elf"
+    },
+    {
+      "name": "vrr-on.elf",
+      "critical": false,
+      "url": "https://github.com/hadobedo/ps5-freesync-vrr-unlock/releases/download/v1.3.9/vrr-on.elf"
+    },
+    {
+      "name": "ps5-vicefx.elf",
+      "critical": false,
+      "url": "https://github.com/windystrife/ps5-vicefx/releases/download/v1.1.2/ps5-vicefx-1.1.2.elf"
+    },
+    {
+      "name": "ps5debug-NG.elf",
+      "critical": false,
+      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/ps5debug-NG_1.3.5.elf"
+    },
+    {
+      "name": "pldmgr.elf",
+      "critical": false,
+      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/pldmgr_v0.6.7.elf"
+    },
+    {
+      "name": "vicetuner.elf",
+      "critical": false,
+      "url": "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf"
+    }
+  ]
+}
