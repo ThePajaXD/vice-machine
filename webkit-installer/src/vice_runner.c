@@ -791,12 +791,13 @@ static int is_safe_flag_path(const char *path) {
 }
 
 static void snapshot_vfx_status(void);
-static int wait_for_vicefx_ready(int timeout_sec);
+static int wait_for_vicefx_ready(int timeout_sec, int wait_live);
 static void launch_title_uri(const char *title_id);
 
 static void handle_profile_directive(const char *line, int *no_auto_launch,
                                      int *launched_early, int *post_aborted,
-                                     char *launch_title, size_t title_len) {
+                                     char *launch_title, size_t title_len,
+                                     int has_leonida) {
     const char *p = line + 1;
     while (*p && isspace((unsigned char)*p))
         p++;
@@ -826,13 +827,26 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         return;
     }
 
+    if (strncmp(p, "@wait-vicefx-live", 17) == 0 &&
+        (p[17] == '\0' || isspace((unsigned char)p[17]))) {
+        const char *arg = p + 17;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        int sec = *arg ? atoi(arg) : 180;
+        if (wait_for_vicefx_ready(sec, 1) != 0) {
+            vmch_notify("Vice Machine: timeout esperando ViceFX 3D (post-launch omitido)");
+            *post_aborted = 1;
+        }
+        return;
+    }
+
     if (strncmp(p, "@wait-vicefx", 12) == 0 &&
         (p[12] == '\0' || isspace((unsigned char)p[12]))) {
         const char *arg = p + 12;
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         int sec = *arg ? atoi(arg) : 180;
-        if (wait_for_vicefx_ready(sec) != 0) {
+        if (wait_for_vicefx_ready(sec, has_leonida) != 0) {
             vmch_notify("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
             *post_aborted = 1;
         }
@@ -1260,38 +1274,112 @@ static int has_vfx_v1_token(const char *buf) {
     return 0;
 }
 
-/* Wait until ViceFX confirms module_start finished claiming 0x8f6b000 — either
- * via fresh ps5-fg-status.txt (world/upscaler active) OR fresh ps5-lsfg-ok.txt
- * (module loaded even while game is still on title/menu screen) — before
- * injecting post-launch payloads like ps5debug-NG.elf and LeonidaLoader. */
-static int wait_for_vicefx_ready(int timeout_sec) {
+static int parse_vfx_status_kv(const char *buf, int *out_base,
+                               char *out_ups, size_t ups_len) {
+    if (out_base) *out_base = 0;
+    if (out_ups && ups_len > 0) out_ups[0] = '\0';
+    if (!buf || !buf[0])
+        return 0;
+
+    int found = 0;
+    const char *p = buf;
+    while (*p) {
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (!*p) break;
+        if (strncmp(p, "base=", 5) == 0) {
+            if (out_base && isdigit((unsigned char)p[5]))
+                *out_base = atoi(p + 5);
+            found = 1;
+        } else if (strncmp(p, "ups=", 4) == 0) {
+            const char *v = p + 4;
+            size_t i = 0;
+            while (v[i] && !isspace((unsigned char)v[i]) && i + 1 < ups_len) {
+                out_ups[i] = v[i];
+                i++;
+            }
+            if (out_ups && ups_len > 0) out_ups[i] = '\0';
+            found = 1;
+        }
+        while (*p && !isspace((unsigned char)*p)) p++;
+    }
+    return found;
+}
+
+static int dir_exists_path(const char *path) {
+    struct stat st;
+    return (stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+}
+
+/* Wait until ViceFX is ready before injecting post-launch payloads:
+ * - wait_live == 0 (e.g. ps5debug-NG only): fresh ps5-lsfg-ok.txt (+4s) OR
+ *   fresh ps5-fg-status.txt (+2s).
+ * - wait_live == 1 (profiles with Leonida): wait until GTA VI is rendering
+ *   live 3D frames (base > 0) AND FSR4 shader compilation has finished
+ *   (ups=fsr4* when FSR4 flag is enabled, with a 25s live fallback) + 3s
+ *   settle so Leonida v0.8 hooks never collide with ViceFX's resolution reset
+ *   or Vulkan FSR4 shader compilation. */
+static int wait_for_vicefx_ready(int timeout_sec, int wait_live) {
     if (timeout_sec < 5) timeout_sec = 5;
     if (timeout_sec > 300) timeout_sec = 300;
     if (!g_vfx_snap_taken) snapshot_vfx_status();
 
-    run_log("wait-vicefx start timeout=%ds before_status_mtime=%lld before_ok_mtime=%lld",
-            timeout_sec, (long long)g_vfx_before_mtime, (long long)g_vfx_ok_before_mtime);
+    int want_fsr4 = wait_live &&
+                    (dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4") ||
+                     dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4full"));
+    int ok_seen = 0;
+    uint64_t first_live_ms = 0;
+
+    run_log("wait-vicefx start timeout=%ds live=%d want_fsr4=%d before_status_mtime=%lld before_ok_mtime=%lld",
+            timeout_sec, wait_live, want_fsr4,
+            (long long)g_vfx_before_mtime, (long long)g_vfx_ok_before_mtime);
     uint64_t deadline = mono_ms() + (uint64_t)timeout_sec * 1000ULL;
     char cur_buf[256];
     cur_buf[0] = '\0';
     while (mono_ms() < deadline) {
+        uint64_t now = mono_ms();
         time_t cur_mtime = 0;
         if (read_vfx_status_snap(&cur_mtime, cur_buf, sizeof(cur_buf))) {
             int changed = (cur_mtime != g_vfx_before_mtime) ||
                           (strcmp(cur_buf, g_vfx_before_snap) != 0);
             if (changed && has_vfx_v1_token(cur_buf)) {
-                run_log("wait-vicefx ready via status mtime=%lld (settling 2s)",
-                        (long long)cur_mtime);
-                usleep(2000000);
-                return 0;
+                if (!wait_live) {
+                    run_log("wait-vicefx ready via status mtime=%lld (settling 2s)",
+                            (long long)cur_mtime);
+                    usleep(2000000);
+                    return 0;
+                }
+                int base_val = 0;
+                char ups[24];
+                parse_vfx_status_kv(cur_buf, &base_val, ups, sizeof(ups));
+                if (base_val > 0) {
+                    if (first_live_ms == 0) {
+                        first_live_ms = now;
+                        run_log("wait-vicefx-live: 3D active base=%d ups=%s", base_val, ups);
+                    }
+                    int fsr4_ready = (strncmp(ups, "fsr4", 4) == 0);
+                    int fallback_ready = (now - first_live_ms >= 25000ULL);
+                    if (!want_fsr4 || fsr4_ready || fallback_ready) {
+                        run_log("wait-vicefx-live ready base=%d ups=%s fallback=%d (settling 3s)",
+                                base_val, ups, (!fsr4_ready && want_fsr4) ? 1 : 0);
+                        usleep(3000000);
+                        return 0;
+                    }
+                }
             }
         }
         time_t ok_mtime = 0;
         if (read_vfx_ok_mtime(&ok_mtime) && ok_mtime != g_vfx_ok_before_mtime) {
-            run_log("wait-vicefx ready via ps5-lsfg-ok mtime=%lld (settling 4s)",
-                    (long long)ok_mtime);
-            usleep(4000000);
-            return 0;
+            if (!wait_live) {
+                run_log("wait-vicefx ready via ps5-lsfg-ok mtime=%lld (settling 4s)",
+                        (long long)ok_mtime);
+                usleep(4000000);
+                return 0;
+            }
+            if (!ok_seen) {
+                ok_seen = 1;
+                run_log("wait-vicefx-live: module ok mtime=%lld, waiting for 3D world%s...",
+                        (long long)ok_mtime, want_fsr4 ? " + ups=fsr4" : "");
+            }
         }
         usleep(500000);
     }
@@ -1374,9 +1462,10 @@ static int is_leonida_directive(const char *line) {
 static int preflight_check_profile(const char *profile_path, const char *configured_leonida,
                                    int fw_dec, int skip_hen,
                                    char *bad_crit_out, size_t bad_crit_len,
-                                   int *out_missing_opt) {
+                                   int *out_missing_opt, int *out_has_leonida) {
     if (bad_crit_out && bad_crit_len > 0) bad_crit_out[0] = '\0';
     if (out_missing_opt) *out_missing_opt = 0;
+    if (out_has_leonida) *out_has_leonida = 0;
 
     FILE *pf = fopen(profile_path, "r");
     if (!pf)
@@ -1390,6 +1479,7 @@ static int preflight_check_profile(const char *profile_path, const char *configu
         if (!line[0] || line[0] == '!')
             continue;
         if (is_leonida_directive(line)) {
+            if (out_has_leonida) *out_has_leonida = 1;
             if (!resolve_leonida_elf(configured_leonida, elf_path, sizeof(elf_path),
                                      elf_name, sizeof(elf_name))) {
                 run_log_fast("preflight warn missing=@leonida");
@@ -1409,6 +1499,8 @@ static int preflight_check_profile(const char *profile_path, const char *configu
         }
         if (!is_safe_filename(check_name))
             continue;
+        if (is_leonida_loader_name(check_name) && out_has_leonida)
+            *out_has_leonida = 1;
         if (skip_hen && is_hen_elf(check_name)) {
             run_log_fast("preflight skip_hen=%s", check_name);
             continue;
@@ -1601,8 +1693,9 @@ int main(void) {
     /* Pre-flight validation before running any ELF in the chain */
     char bad_crit[128] = {0};
     int missing_opt = 0;
+    int has_leonida = 0;
     if (preflight_check_profile(profile_path, leonida_elf, fw_dec, skip_hen,
-                                bad_crit, sizeof(bad_crit), &missing_opt) != 0) {
+                                bad_crit, sizeof(bad_crit), &missing_opt, &has_leonida) != 0) {
         vmch_notify("Vice Machine: falta/corrupto %s\nRevisa %s/payloads/", bad_crit, VMCH_DATA_DIR);
         dismiss_webkit_to_home();
         run_log_close();
@@ -1699,7 +1792,8 @@ int main(void) {
         } else if (line[0] == '#') {
             int was_launched = launched_early;
             handle_profile_directive(line, &no_auto_launch, &launched_early,
-                                     &post_aborted, launch_title, sizeof(launch_title));
+                                     &post_aborted, launch_title, sizeof(launch_title),
+                                     has_leonida);
             if (launched_early && !was_launched && !fan_watchdog_started &&
                 fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {
                 int prev_c = -1, ver_c = -1;
