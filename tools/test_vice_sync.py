@@ -389,6 +389,61 @@ def test_update_pldmgr_manifest():
         assert entry["last_update"] == "2026-12-27"
 
 
+def test_run_doctor():
+    elf_ok = make_dummy_elf(b"payload-ok")
+    lfcd_loop = "LFC daemon v1.3.9 fw 0x13600007\n" + (
+        "22:10:34 registers changed to 1525/1525 by someone else, hands off\n" * 6
+    )
+    client = MockFtpClient({
+        "/data/vice_machine/config.json": json.dumps({
+            "default_profile": "03_vicefx_leonida.txt",
+            "auto_launch_title": "PPSA38500",
+            "leonida_elf": "LeonidaLoader_v0.7.1.elf",
+        }).encode("utf-8"),
+        "/data/vice_machine/profiles/03_vicefx_leonida.txt": (
+            b"ftpsrv.elf\n!5000\nkstuff.elf\n!7000\nOnionHEN.elf\n!3000\n"
+            b"ps5-vicefx.elf\n!1000\nps5debug-NG.elf\n!1000\n# @leonida\n"
+        ),
+        "/data/vice_machine/payloads/ftpsrv.elf": elf_ok,
+        "/data/vice_machine/payloads/kstuff.elf": elf_ok,
+        "/data/vice_machine/payloads/OnionHEN.elf": elf_ok,
+        "/data/vice_machine/payloads/ps5-vicefx.elf": elf_ok,
+        "/data/vice_machine/payloads/ps5debug-NG.elf": elf_ok,
+        "/data/vice_machine/payloads/LeonidaLoader_v0.7.1.elf": elf_ok,
+        "/data/pldmgr/payloads/local/vice-machine-webkit/meta.json": b'{"filename": "ViceMachine_WebKit_v0.4.3.elf"}',
+        "/data/pldmgr/payloads/local/vice-machine-webkit/ViceMachine_WebKit_v0.4.3.elf": elf_ok,
+        "/data/vice_machine/last_run.log": (
+            b"[+9ms] start version=0.4.3\n[+10ms] session=cold\n[+12ms] profile=03_vicefx_leonida.txt\n"
+            b"[+24ms] webkit dismiss to home rc=0\n[+1600ms] send done ps5-vicefx.elf rc=0 dt=520ms\n"
+            b"[+24698ms] launch title=PPSA38500 app_id=0x18\n[+52737ms] summary ok=8 fail=0 skip=0\n"
+        ),
+        "/data/ps5-vrr-unlock/lfc-even": b"",
+        "/data/ps5-vrr-unlock/lfc-takeover": b"",
+        "/data/vrr-lfcd.txt": lfcd_loop.encode("utf-8"),
+    })
+    rep = vice_sync.run_doctor(client, verify_hashes=True)
+    assert rep["healthy"] is True, rep["errors"]
+    assert rep["checks"]["profiles"]["03_vicefx_leonida.txt"]["sacred_delays_ok"] is True
+    assert rep["checks"]["profiles"]["03_vicefx_leonida.txt"]["uses_leonida"] is True
+    assert rep["checks"]["vrr"]["hands_off_count"] == 6
+    assert any("hands off" in w for w in rep["warnings"])
+    assert "ftpsrv.elf" in rep["checks"]["payload_hashes"]
+
+    # Sacred delay violation + missing payload must fail healthy=False
+    bad_client = MockFtpClient({
+        "/data/vice_machine/config.json": b'{"default_profile": "01_bad.txt"}',
+        "/data/vice_machine/profiles/01_bad.txt": b"ftpsrv.elf\n!2000\nkstuff.elf\n!7000\nOnionHEN.elf\n!500\nmissing.elf\n",
+        "/data/vice_machine/payloads/ftpsrv.elf": elf_ok,
+        "/data/vice_machine/payloads/kstuff.elf": elf_ok,
+        "/data/vice_machine/payloads/OnionHEN.elf": elf_ok,
+    })
+    bad_rep = vice_sync.run_doctor(bad_client)
+    assert bad_rep["healthy"] is False
+    assert any("5000ms" in e for e in bad_rep["errors"])
+    assert any("3000ms" in e for e in bad_rep["errors"])
+    assert any("missing.elf" in e for e in bad_rep["errors"])
+
+
 def main():
     test_isolation_guard()
     test_sync_preserves_existing_and_verifies_sha256()
@@ -400,6 +455,7 @@ def main():
     test_discover_ps5_host()
     test_ftp_client_strict_errors_cache_and_verify()
     test_update_pldmgr_manifest()
+    test_run_doctor()
     presets = vice_sync.list_available_presets()
     assert set(("base-fsr4", "base-40fps", "pro-quality")).issubset(presets)
     for preset in presets:

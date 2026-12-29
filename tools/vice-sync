@@ -671,6 +671,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Read and print /data/vice_machine/last_run.log from PS5 via FTP")
     p.add_argument("--status", action="store_true",
                    help="Show live ViceFX telemetry, active flags, boot metrics & installed pldmgr version")
+    p.add_argument("--doctor", action="store_true",
+                   help="Audit PS5 payloads, FW 13.60 sacred delays, pldmgr slot, ViceFX & VRR health")
     p.add_argument("--install-pldmgr", nargs="?", const="latest", metavar="TAG_OR_PATH",
                    help="Download (latest or vX.Y.Z) or upload local .elf into PS5 pldmgr with SHA-256 read-back verify")
     p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
@@ -951,6 +953,232 @@ def fetch_ps5_status(client) -> dict:
     return status
 
 
+def _check_profile_sacred_delays(profile_name: str, text: str) -> list:
+    """Validate FW 13.60 sacred inter-payload delays inside a Vice Machine profile."""
+    issues = []
+    prev_kind = None
+    pending_delay = 0
+    post_onion = False
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("!"):
+            try:
+                pending_delay += int(line[1:].strip())
+            except ValueError:
+                issues.append(f"{profile_name}: invalid delay syntax '{line}'")
+            continue
+
+        low = line.lower()
+        if not low.endswith(".elf"):
+            continue
+
+        if prev_kind == "ftpsrv" and low.startswith("kstuff") and pending_delay < 5000:
+            issues.append(f"{profile_name}: delay ftpsrv->kstuff is {pending_delay}ms (FW 13.60 requires >=5000ms)")
+        elif prev_kind == "kstuff" and low.startswith("onionhen") and pending_delay < 7000:
+            issues.append(f"{profile_name}: delay kstuff->OnionHEN is {pending_delay}ms (FW 13.60 requires >=7000ms)")
+        elif prev_kind == "onionhen" and pending_delay < 3000:
+            issues.append(f"{profile_name}: delay post-OnionHEN is {pending_delay}ms (FW 13.60 requires >=3000ms)")
+        elif post_onion and pending_delay > 0 and pending_delay < 1000:
+            issues.append(f"{profile_name}: post-OnionHEN delay before {line} is {pending_delay}ms (requires >=1000ms)")
+
+        if low.startswith("ftpsrv"):
+            prev_kind = "ftpsrv"
+        elif low.startswith("kstuff"):
+            prev_kind = "kstuff"
+        elif low.startswith("onionhen"):
+            prev_kind = "onionhen"
+            post_onion = True
+        else:
+            prev_kind = "other"
+        pending_delay = 0
+
+    return issues
+
+
+def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) -> dict:
+    """Audit PS5 /data/vice_machine/, pldmgr slot, FW 13.60 sacred delays, ViceFX & VRR health."""
+    errors = []
+    warnings = []
+    checks = {}
+
+    # 1. Config & profiles / payloads inventory
+    remote_payloads = set(client.list_dir(f"{REMOTE_BASE}/payloads"))
+    remote_profiles = sorted(
+        f for f in client.list_dir(f"{REMOTE_BASE}/profiles") if f.endswith(".txt")
+    )
+
+    cfg = {}
+    cfg_raw = client.read_file(f"{REMOTE_BASE}/config.json")
+    if cfg_raw is None:
+        errors.append(f"Missing {REMOTE_BASE}/config.json")
+    else:
+        try:
+            cfg = json.loads(cfg_raw.decode("utf-8", errors="replace"))
+        except Exception as exc:
+            errors.append(f"Invalid JSON in {REMOTE_BASE}/config.json: {exc}")
+
+    default_profile = cfg.get("default_profile")
+    if default_profile and default_profile not in remote_profiles:
+        errors.append(f"config.json default_profile '{default_profile}' not found in {REMOTE_BASE}/profiles/")
+
+    title_id = cfg.get("auto_launch_title")
+    if title_id and not re.match(r"^PPSA\d{5}$", str(title_id)):
+        warnings.append(f"Unexpected auto_launch_title format: '{title_id}'")
+
+    leonida_elf = cfg.get("leonida_elf")
+    if leonida_elf:
+        if leonida_elf not in remote_payloads:
+            errors.append(f"config.json leonida_elf '{leonida_elf}' missing from {REMOTE_BASE}/payloads/")
+    else:
+        leonida_candidates = sorted(p for p in remote_payloads if p.startswith("LeonidaLoader") and p.endswith(".elf"))
+        if leonida_candidates:
+            leonida_elf = leonida_candidates[-1]
+
+    checks["config"] = {
+        "default_profile": default_profile,
+        "auto_launch_title": title_id,
+        "leonida_elf": leonida_elf,
+        "profiles_count": len(remote_profiles),
+        "payloads_count": len(remote_payloads),
+    }
+
+    # 2. Profile payload existence & FW 13.60 sacred delays
+    profile_checks = {}
+    if not remote_profiles:
+        errors.append(f"No .txt profiles found in {REMOTE_BASE}/profiles/")
+    for pname in remote_profiles:
+        raw = client.read_file(f"{REMOTE_BASE}/profiles/{pname}")
+        if raw is None:
+            errors.append(f"Failed to read profile {pname}")
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        delay_issues = _check_profile_sacred_delays(pname, text)
+        errors.extend(delay_issues)
+
+        missing_elfs = []
+        uses_leonida = False
+        for line in text.splitlines():
+            s = line.strip()
+            if s.startswith("#") and "@leonida" in s.lower():
+                uses_leonida = True
+                if not leonida_elf or leonida_elf not in remote_payloads:
+                    missing_elfs.append(leonida_elf or "LeonidaLoader*.elf")
+                continue
+            if not s or s.startswith("#") or s.startswith("!"):
+                continue
+            if s.lower().endswith(".elf") and s not in remote_payloads:
+                missing_elfs.append(s)
+
+        if missing_elfs:
+            errors.append(f"{pname}: missing payload(s): {', '.join(sorted(set(missing_elfs)))}")
+        profile_checks[pname] = {
+            "sacred_delays_ok": len(delay_issues) == 0,
+            "missing_payloads": sorted(set(missing_elfs)),
+            "uses_leonida": uses_leonida,
+        }
+    checks["profiles"] = profile_checks
+
+    # 3. pldmgr local slot consistency
+    pldmgr_files = set(client.list_dir(REMOTE_PLDMGR_DIR))
+    meta_raw = client.read_file(f"{REMOTE_PLDMGR_DIR}/meta.json")
+    pldmgr_info = {"installed_elf": None, "elf_present": False, "repo_latest": None}
+    if meta_raw is None:
+        warnings.append(f"Missing {REMOTE_PLDMGR_DIR}/meta.json")
+    else:
+        try:
+            meta = json.loads(meta_raw.decode("utf-8", errors="replace"))
+            fname = meta.get("filename")
+            pldmgr_info["installed_elf"] = fname
+            pldmgr_info["elf_present"] = bool(fname and fname in pldmgr_files)
+            if not pldmgr_info["elf_present"]:
+                errors.append(f"pldmgr meta.json points to missing ELF '{fname}'")
+        except Exception as exc:
+            errors.append(f"Invalid JSON in pldmgr meta.json: {exc}")
+
+    local_repo_manifest = REPO_ROOT / "pldmgr" / "payloads.json"
+    if local_repo_manifest.is_file():
+        try:
+            repo_m = json.loads(local_repo_manifest.read_text(encoding="utf-8"))
+            entries = repo_m.get("payloads") or []
+            if entries and entries[0].get("filename"):
+                pldmgr_info["repo_latest"] = entries[0]["filename"]
+                if pldmgr_info["installed_elf"] and pldmgr_info["installed_elf"] != pldmgr_info["repo_latest"]:
+                    warnings.append(
+                        f"pldmgr has {pldmgr_info['installed_elf']} (repo manifest is {pldmgr_info['repo_latest']})"
+                    )
+        except Exception:
+            pass
+    checks["pldmgr"] = pldmgr_info
+
+    # 4. Live status (boot metrics, ViceFX flags, VRR)
+    st = fetch_ps5_status(client)
+    warnings.extend(st.get("vicefx_warnings") or [])
+    bm = st.get("boot_metrics")
+    if bm:
+        if bm.get("fail"):
+            errors.append(f"Last boot reported fail={bm['fail']} (profile={bm.get('profile')})")
+        if bm.get("retries"):
+            warnings.append(f"Last boot had {bm['retries']} retry(s)")
+        if bm.get("session") == "cold" and bm.get("baseline_ok") is False:
+            warnings.append("Last cold boot missed baseline timing target")
+    checks["boot_metrics"] = bm
+
+    vrr = st.get("vrr_status") or {}
+    vrr_flags = vrr.get("flags") or []
+    vrr_hands_off = 0
+    lfcd_raw = client.read_file("/data/vrr-lfcd.txt")
+    if lfcd_raw:
+        lfcd_text = lfcd_raw.decode("utf-8", errors="replace")
+        vrr_hands_off = sum(1 for ln in lfcd_text.splitlines() if "by someone else, hands off" in ln)
+        if vrr_hands_off >= 5:
+            warnings.append(
+                f"vrr-lfcd logged {vrr_hands_off} 'hands off' events (possible lfc-takeover re-entry loop)"
+            )
+    if "lfc-native" in vrr_flags:
+        warnings.append("VRR lfc-native is enabled (causes brightness pulsing <48Hz on FW 13.60)")
+    checks["vrr"] = {
+        "version": vrr.get("version"),
+        "flags": vrr_flags,
+        "hands_off_count": vrr_hands_off,
+    }
+    checks["vicefx"] = {
+        "flags_count": len(st.get("vicefx_flags") or []),
+        "warnings": st.get("vicefx_warnings") or [],
+        "live": st.get("vicefx_live"),
+    }
+
+    # 5. Optional remote payload SHA-256 verification (when --manifest or --verify-upload is set)
+    if manifest_path is not None or verify_hashes:
+        expected = load_manifest(manifest_path) if manifest_path else {}
+        hashed = {}
+        targets = sorted(expected.keys()) if expected else sorted(p for p in remote_payloads if p.endswith(".elf"))
+        for name in targets:
+            data = client.read_file(f"{REMOTE_BASE}/payloads/{name}")
+            if data is None:
+                errors.append(f"Manifest payload missing on PS5: {name}")
+                continue
+            try:
+                validate_elf_bytes(name, data)
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
+            digest = sha256_bytes(data)
+            hashed[name] = digest
+            if name in expected and digest != expected[name]:
+                errors.append(f"SHA-256 mismatch on PS5 for {name}: {digest[:12]} != {expected[name][:12]}")
+        checks["payload_hashes"] = hashed
+
+    return {
+        "healthy": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "checks": checks,
+    }
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -976,7 +1204,7 @@ def main(argv=None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
         has_action = any((
-            args.logs, args.status, args.rollback, args.apply_preset,
+            args.logs, args.status, args.doctor, args.rollback, args.apply_preset,
             args.payloads_dir, args.icon, args.overwrite_profiles, args.dry_run,
             args.install_pldmgr is not None,
         ))
@@ -1009,6 +1237,15 @@ def main(argv=None) -> int:
         if args.status:
             print(json.dumps(fetch_ps5_status(client), indent=2))
             return 0
+
+        if args.doctor:
+            report = run_doctor(
+                client,
+                manifest_path=args.manifest,
+                verify_hashes=args.verify_upload,
+            )
+            print(json.dumps(report, indent=2))
+            return 0 if report["healthy"] else 1
 
         if args.rollback:
             restored = rollback_snapshot(client, args.backup_dir, args.rollback, dry_run=args.dry_run)
