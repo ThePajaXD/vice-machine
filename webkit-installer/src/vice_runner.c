@@ -824,6 +824,38 @@ static int is_safe_flag_path(const char *path) {
 
 static void snapshot_vfx_status(void);
 static int wait_for_vicefx_ready(int timeout_sec, int wait_live);
+static int is_title_installed(const char *title_id) {
+    if (!title_id || !title_id[0])
+        return 0;
+    char p[128];
+    struct stat st;
+    snprintf(p, sizeof(p), "/user/app/%s", title_id);
+    if (stat(p, &st) == 0)
+        return 1;
+    snprintf(p, sizeof(p), "/user/appmeta/%s", title_id);
+    return stat(p, &st) == 0;
+}
+
+static void resolve_gtavi_title(const char *wanted, char *out, size_t out_len) {
+    if (!wanted || !wanted[0] || out_len == 0)
+        return;
+    if (is_title_installed(wanted)) {
+        snprintf(out, out_len, "%s", wanted);
+        return;
+    }
+    const char *alt = NULL;
+    if (strcmp(wanted, "PPSA38500") == 0)
+        alt = "PPSA01547";
+    else if (strcmp(wanted, "PPSA01547") == 0)
+        alt = "PPSA38500";
+    if (alt && is_title_installed(alt)) {
+        snprintf(out, out_len, "%s", alt);
+        run_log("auto-detected GTA VI title=%s (configured %s not installed)", alt, wanted);
+        return;
+    }
+    snprintf(out, out_len, "%s", wanted);
+}
+
 static void launch_title_uri(const char *title_id);
 
 static void handle_profile_directive(const char *line, int *no_auto_launch,
@@ -848,7 +880,7 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         if (*arg && is_safe_title_id(arg)) {
-            snprintf(launch_title, title_len, "%s", arg);
+            resolve_gtavi_title(arg, launch_title, title_len);
         }
         if (!*launched_early && launch_title[0]) {
             snapshot_vfx_status();
@@ -894,7 +926,7 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         if (is_safe_title_id(arg)) {
-            snprintf(launch_title, title_len, "%s", arg);
+            resolve_gtavi_title(arg, launch_title, title_len);
             *no_auto_launch = 0;
             run_log("directive @launch %s", launch_title);
         }
@@ -998,7 +1030,7 @@ static void load_config(char *default_profile, size_t prof_len,
                         int *fan_target_c,
                         int *skip_hen) {
     snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
-    snprintf(launch_title, title_len, "PPSA38500");
+    resolve_gtavi_title("PPSA38500", launch_title, title_len);
     snprintf(leonida_elf, leonida_len, "LeonidaLoader_v0.8.elf");
     *launch_delay_sec = 0;
     if (fan_target_c) *fan_target_c = VMCH_FAN_DEFAULT_C;
@@ -1020,7 +1052,9 @@ static void load_config(char *default_profile, size_t prof_len,
         snprintf(default_profile, prof_len, "%s", tmp);
     }
     if (extract_json_string(buf, "auto_launch_title", tmp, sizeof(tmp)) && is_safe_title_id(tmp)) {
-        snprintf(launch_title, title_len, "%s", tmp);
+        resolve_gtavi_title(tmp, launch_title, title_len);
+    } else {
+        resolve_gtavi_title("PPSA38500", launch_title, title_len);
     }
     if (extract_json_string(buf, "leonida_elf", tmp, sizeof(tmp)) && is_safe_filename(tmp)) {
         snprintf(leonida_elf, leonida_len, "%s", tmp);

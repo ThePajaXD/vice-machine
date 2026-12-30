@@ -27,6 +27,7 @@ jobs:
       BUILD_TYPE: stable
       PS5_SDK_TAG: v0.50
       PS5_SDK_SHA256: 2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2
+      PS5_SDK_OVERLAY_COMMIT: ca939c8d983adfce23df9d58d803695452424e3b
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -54,9 +55,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /opt/ps5-payload-sdk
-          key: ps5-sdk-${{ runner.os }}-${{ env.PS5_SDK_TAG }}-${{ env.PS5_SDK_SHA256 }}-mhd-${{ hashFiles('webkit-installer/tools/download_deps.sh') }}
+          key: ps5-sdk-${{ runner.os }}-${{ env.PS5_SDK_TAG }}-${{ env.PS5_SDK_OVERLAY_COMMIT }}-mhd-${{ hashFiles('webkit-installer/tools/download_deps.sh') }}
 
-      - name: Install pinned PS5 Payload SDK
+      - name: Install pinned PS5 Payload SDK (with FW 14.42 CRT overlay)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -67,6 +68,12 @@ jobs:
             echo "${PS5_SDK_SHA256}  $RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum -c -
             unzip -q -o "$RUNNER_TEMP/ps5-payload-sdk.zip" -d /opt
             rm -f "$RUNNER_TEMP/ps5-payload-sdk.zip"
+            git init -q "$RUNNER_TEMP/sdk-src"
+            git -C "$RUNNER_TEMP/sdk-src" remote add origin https://github.com/ps5-payload-dev/sdk.git
+            git -C "$RUNNER_TEMP/sdk-src" fetch --depth 1 origin "${PS5_SDK_OVERLAY_COMMIT}"
+            git -C "$RUNNER_TEMP/sdk-src" checkout -q FETCH_HEAD
+            make -C "$RUNNER_TEMP/sdk-src" -j4 install DESTDIR="$SDK_DIR"
+            rm -rf "$RUNNER_TEMP/sdk-src"
           fi
           echo "PS5_PAYLOAD_SDK=$SDK_DIR" >> "$GITHUB_ENV"
           echo "$SDK_DIR/bin" >> "$GITHUB_PATH"
