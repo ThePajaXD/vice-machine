@@ -10,12 +10,12 @@
     {
       "name": "kstuff.elf",
       "critical": true,
-      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/kstuff-ng_v1.06.elf"
+      "url": "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.05/kstuff.elf"
     },
     {
       "name": "OnionHEN.elf",
       "critical": true,
-      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.0.0-beta10.elf"
+      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.1.0.elf"
     },
     {
       "name": "vrr-on.elf",

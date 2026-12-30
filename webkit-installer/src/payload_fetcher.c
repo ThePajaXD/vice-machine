@@ -56,8 +56,8 @@ typedef struct {
 
 static const PayloadSource k_default_sources[] = {
     { "ftpsrv.elf",      "https://github.com/ps5-payload-dev/ftpsrv/releases/download/v0.23/ftpsrv-ps5.elf" },
-    { "kstuff.elf",      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/kstuff-ng_v1.06.elf" },
-    { "OnionHEN.elf",    "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.0.0-beta10.elf" },
+    { "kstuff.elf",      "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.05/kstuff.elf" },
+    { "OnionHEN.elf",    "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.1.0.elf" },
     { "vrr-on.elf",      "https://github.com/hadobedo/ps5-freesync-vrr-unlock/releases/download/v1.3.9/vrr-on.elf" },
     { "ps5-vicefx.elf",  "https://github.com/windystrife/ps5-vicefx/releases/download/v1.1.2/ps5-vicefx-1.1.2.elf" },
     { "ps5debug-NG.elf", "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/ps5debug-NG_1.3.5.elf" },
