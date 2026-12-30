@@ -50,7 +50,7 @@ vrr-on.elf
 !1000
 ps5-vicefx.elf
 !1000
-pldmgr.elf
 # @launch-now PPSA38500
+pldmgr.elf
 # @wait-vicefx 180
 ps5debug-NG.elf

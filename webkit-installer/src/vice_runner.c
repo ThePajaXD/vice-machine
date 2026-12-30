@@ -50,9 +50,10 @@
 #define VMCH_PROBE_TIMEOUT_MS 300
 #define VMCH_SND_TIMEOUT_SEC 10
 #define VMCH_RCV_TIMEOUT_SEC 1
-#define VMCH_DRAIN_TIMEOUT_MS 150
+#define VMCH_DRAIN_TIMEOUT_MS 40
 #define VMCH_RETRY_BACKOFF_US 1500000
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
+#define VMCH_ACTION_LOG_PATH VMCH_DATA_DIR "/last_action.log"
 #define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
@@ -118,9 +119,9 @@ static uint64_t mono_ms(void) {
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
 }
 
-static void run_log_open(void) {
+static void run_log_open_path(const char *path) {
     g_start_ms = mono_ms();
-    g_log_fp = fopen(VMCH_LOG_PATH, "wb");
+    g_log_fp = fopen(path, "wb");
 }
 
 static void run_log_ex(int sync_disk, const char *fmt, ...) {
@@ -191,23 +192,27 @@ static int is_kstuff_name(const char *name) {
     return next == '.' || next == '-' || next == '_';
 }
 
+static int is_hen_elf(const char *name);
+
 static int is_critical_elf(const char *name) {
-    return str_ieq(name, "ftpsrv.elf") || is_kstuff_name(name) || str_ieq(name, "OnionHEN.elf");
+    return str_ieq(name, "ftpsrv.elf") || is_kstuff_name(name) || is_hen_elf(name);
 }
 
 static int is_hen_elf(const char *name) {
     if (!name)
         return 0;
-    return str_ieq(name, "OnionHEN.elf") ||
-           (strlen(name) >= 12 &&
-            tolower((unsigned char)name[0]) == 'o' &&
-            tolower((unsigned char)name[1]) == 'n' &&
-            tolower((unsigned char)name[2]) == 'i' &&
-            tolower((unsigned char)name[3]) == 'o' &&
-            tolower((unsigned char)name[4]) == 'n' &&
-            tolower((unsigned char)name[5]) == 'h' &&
-            tolower((unsigned char)name[6]) == 'e' &&
-            tolower((unsigned char)name[7]) == 'n');
+    size_t len = strlen(name);
+    if (len < 12 || !str_ieq(name + len - 4, ".elf"))
+        return 0;
+    if (str_ieq(name, "OnionHEN.elf"))
+        return 1;
+    const char *prefix = "onionhen";
+    for (size_t i = 0; i < 8; i++) {
+        if (tolower((unsigned char)name[i]) != prefix[i])
+            return 0;
+    }
+    char next = name[8];
+    return next == '.' || next == '-' || next == '_';
 }
 
 /* Decode PS5 BCD firmware version from kernel_get_fw_version() (e.g. 0x13600007 -> 1360). */
@@ -359,7 +364,10 @@ static void start_fan_watchdog(int target_c) {
         if (devnull > 2)
             close(devnull);
     }
-    for (int fd = 3; fd < 256; fd++) {
+    int max_fd = (int)sysconf(_SC_OPEN_MAX);
+    if (max_fd < 256 || max_fd > 4096)
+        max_fd = 1024;
+    for (int fd = 3; fd < max_fd; fd++) {
         close(fd);
     }
 #ifdef SYS_thr_set_name
@@ -384,13 +392,26 @@ static int is_vicefx_name(const char *name) {
 /* Sync ViceFX's native /data/viceFx/ps5-fg-fan-<C> flag so auto-ps5-mvfg.elf
  * holds the target temperature natively without spawning an extra fork() daemon. */
 static void sync_vicefx_fan_flag(int target_c) {
-    if (target_c < VMCH_FAN_MIN_C || target_c > 72)
+    static const char *const all_flags[] = {
+        "/data/viceFx/ps5-fg-fan-50",
+        "/data/viceFx/ps5-fg-fan-55",
+        "/data/viceFx/ps5-fg-fan-60",
+        "/data/viceFx/ps5-fg-fan-65",
+        "/data/viceFx/ps5-fg-fan-70",
+    };
+    if (target_c < VMCH_FAN_MIN_C || target_c > 72) {
+        run_log_fast("fan_target vicefx skip native flag for target=%dC (supported <=72C)", target_c);
         return;
+    }
     const char *flag = "/data/viceFx/ps5-fg-fan-70";
     if (target_c <= 52) flag = "/data/viceFx/ps5-fg-fan-50";
     else if (target_c <= 57) flag = "/data/viceFx/ps5-fg-fan-55";
     else if (target_c <= 62) flag = "/data/viceFx/ps5-fg-fan-60";
     else if (target_c <= 67) flag = "/data/viceFx/ps5-fg-fan-65";
+    for (size_t i = 0; i < sizeof(all_flags) / sizeof(all_flags[0]); i++) {
+        if (strcmp(all_flags[i], flag) != 0)
+            rmdir(all_flags[i]);
+    }
     int rc = mkdir(flag, 0777);
     int err = (rc == 0 || errno == EEXIST) ? 0 : errno;
     run_log_fast("fan_target vicefx native flag=%s err=%d", flag, err);
@@ -851,8 +872,13 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
             snprintf(launch_title, title_len, "%s", arg);
         }
         if (!*launched_early && launch_title[0]) {
+            uint64_t t_snap = mono_ms();
             snapshot_vfx_status();
+            uint64_t dt_snap = mono_ms() - t_snap;
             vmch_notify("Vice Machine: abriendo %s (esperando ViceFX)...", launch_title);
+            uint64_t dt_notify = mono_ms() - t_snap - dt_snap;
+            run_log_fast("launch-now prep snap=%llums notify=%llums",
+                         (unsigned long long)dt_snap, (unsigned long long)dt_notify);
             launch_title_uri(launch_title);
             *launched_early = 1;
         }
@@ -1440,6 +1466,7 @@ static void launch_title_uri(const char *title_id) {
     if (!title_id || !title_id[0])
         return;
 
+    uint64_t t0 = mono_ms();
     int user_prio = 256;
     sceUserServiceInitialize(&user_prio);
 
@@ -1449,6 +1476,7 @@ static void launch_title_uri(const char *title_id) {
             uid = -1;
         }
     }
+    uint64_t dt_user = mono_ms() - t0;
 
     LncAppParam param;
     memset(&param, 0, sizeof(param));
@@ -1458,12 +1486,17 @@ static void launch_title_uri(const char *title_id) {
     param.crash_report = 0;
     param.check_flag = 0;
 
+    uint64_t t1 = mono_ms();
     int init_rc = sceLncUtilInitialize();
+    uint64_t dt_init = mono_ms() - t1;
+    uint64_t t2 = mono_ms();
     uint32_t app_id = sceLncUtilLaunchApp(title_id, NULL, &param);
+    uint64_t dt_launch = mono_ms() - t2;
     sceLncUtilTerminate();
 
-    run_log("launch title=%s uid=%d init_rc=0x%08x app_id=0x%08x",
-            title_id, uid, (uint32_t)init_rc, app_id);
+    run_log("launch title=%s uid=%d init_rc=0x%08x app_id=0x%08x (user=%llums init=%llums call=%llums)",
+            title_id, uid, (uint32_t)init_rc, app_id,
+            (unsigned long long)dt_user, (unsigned long long)dt_init, (unsigned long long)dt_launch);
     if ((int32_t)app_id <= 0) {
         vmch_notify("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
     }
@@ -1583,9 +1616,34 @@ static int preflight_check_profile(const char *profile_path, const char *configu
     return 0;
 }
 
-int main(void) {
-    run_log_open();
+static int read_vfx_pid_file(pid_t *out_pid, time_t *out_start_sec, time_t *out_mtime) {
+    if (out_pid) *out_pid = -1;
+    if (out_start_sec) *out_start_sec = 0;
+    if (out_mtime) *out_mtime = 0;
+    struct stat st;
+    if (stat("/data/viceFx/ps5-fg-auto.pid", &st) != 0)
+        return 0;
+    if (out_mtime) *out_mtime = st.st_mtime;
+    FILE *f = fopen("/data/viceFx/ps5-fg-auto.pid", "rb");
+    if (!f)
+        return 0;
+    char buf[96] = {0};
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    long pid_val = 0;
+    unsigned long long ts_us = 0;
+    int parsed = sscanf(buf, "%ld %llu", &pid_val, &ts_us);
+    if (parsed >= 1 && pid_val > 0) {
+        if (out_pid) *out_pid = (pid_t)pid_val;
+        if (out_start_sec && parsed >= 2 && ts_us > 1000000ULL)
+            *out_start_sec = (time_t)(ts_us / 1000000ULL);
+        return 1;
+    }
+    return 0;
+}
 
+int main(void) {
     char default_profile[128];
     char launch_title[64];
     char leonida_elf[128];
@@ -1600,10 +1658,14 @@ int main(void) {
 
     char slot_val[96];
     read_slot_value(slot_val, sizeof(slot_val));
-    run_log("start version=%s fw=%d.%02d slot=%s default=%s title=%s leonida=%s delay=%ds fan=%dC skip_hen=%d",
-            VMCH_VERSION, fw_dec / 100, fw_dec % 100,
-            slot_val, default_profile, launch_title, leonida_elf,
-            launch_delay_sec, fan_target_c, skip_hen);
+    int is_action = (strncmp(slot_val, "ACTION:", 7) == 0);
+    if (is_action) {
+        run_log_open_path(VMCH_ACTION_LOG_PATH);
+        run_log("start version=%s fw=%d.%02d slot=%s default=%s title=%s leonida=%s delay=%ds fan=%dC skip_hen=%d",
+                VMCH_VERSION, fw_dec / 100, fw_dec % 100,
+                slot_val, default_profile, launch_title, leonida_elf,
+                launch_delay_sec, fan_target_c, skip_hen);
+    }
 
     /* Fast path: on-demand warm-boot actions skip warm-session probe. */
     if (strcmp(slot_val, "ACTION:LEONIDA") == 0) {
@@ -1618,14 +1680,19 @@ int main(void) {
             return 1;
         }
         /* Guard against 0x8f6b000 / FSR4-compile collision right after ACTION:RESTART_GAME:
-         * require ViceFX live 3D status (base > 0, and ups=fsr4* when FSR4 is enabled)
-         * before injecting LeonidaLoader_v0.8.elf. */
-        struct stat vfx_pid_st;
-        if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 &&
-            stat("/data/viceFx/ps5-fg-auto.pid", &vfx_pid_st) == 0) {
+         * verify ViceFX is actually alive (valid PID or live proc), then accept status
+         * from the current session without falsely timing out when idle >30s. */
+        pid_t vfx_pid = -1;
+        time_t vfx_start_sec = 0;
+        time_t vfx_pid_mtime = 0;
+        int have_pid = read_vfx_pid_file(&vfx_pid, &vfx_start_sec, &vfx_pid_mtime);
+        int vfx_alive = (have_pid && vfx_pid > 0 && (kill(vfx_pid, 0) == 0 || errno == EPERM)) ||
+                        is_process_running("vicefx") || is_process_running("mvfg");
+        if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 && vfx_alive) {
             time_t vfx_mtime = 0;
             char st_buf[256];
             int have_st = read_vfx_status_snap(&vfx_mtime, st_buf, sizeof(st_buf));
+            time_t session_floor = (vfx_start_sec > 0) ? vfx_start_sec : vfx_pid_mtime;
             time_t now_s = time(NULL);
             int base_val = 0;
             char ups[24];
@@ -1633,13 +1700,16 @@ int main(void) {
             int want_fsr4 = dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4") ||
                             dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4full");
             int fsr4_ok = (!want_fsr4 || strncmp(ups, "fsr4", 4) == 0);
+            int fresh_for_session = (session_floor > 0)
+                                        ? (vfx_mtime >= session_floor)
+                                        : (now_s <= 0 || (now_s - vfx_mtime) <= 30);
             int status_live = have_st && has_vfx_v1_token(st_buf) &&
-                              (base_val > 0) && fsr4_ok &&
-                              (now_s <= 0 || (now_s - vfx_mtime) <= 30);
+                              (base_val > 0) && fsr4_ok && fresh_for_session;
             if (!status_live) {
                 snapshot_vfx_status();
-                run_log("action=LEONIDA waiting for ViceFX 3D+FSR4 (have_st=%d base=%d ups=%s age=%llds)",
-                        have_st, base_val, ups, (long long)(now_s - vfx_mtime));
+                run_log("action=LEONIDA waiting for ViceFX 3D+FSR4 (have_st=%d base=%d ups=%s pid=%d age=%llds floor=%lld)",
+                        have_st, base_val, ups, (int)vfx_pid,
+                        (long long)(now_s - vfx_mtime), (long long)session_floor);
                 vmch_notify("Vice Machine: esperando ViceFX FSR4 antes de Leonida...");
                 if (wait_for_vicefx_ready(45, 1) != 0) {
                     run_log("action=LEONIDA abort: ViceFX not ready after 45s");
@@ -1662,8 +1732,11 @@ int main(void) {
                 int dbg_rc = send_elf_file(dbg_path, 2, &dbg_sent, &dbg_err);
                 run_log("action=LEONIDA auto-ps5debug elf=%s pldmgr=%d rc=%d bytes=%zu errno=%d",
                         dbg_name, dbg_from_pldmgr, dbg_rc, dbg_sent, dbg_err);
-                if (dbg_rc == 0)
+                if (dbg_rc == 0) {
                     usleep(1000000);
+                } else {
+                    vmch_notify("Vice Machine: aviso, fallo ps5debug-NG (rc=%d)", dbg_rc);
+                }
             }
         }
         size_t sent = 0;
@@ -1708,22 +1781,37 @@ int main(void) {
             run_log("restart_game kill app_id=0x%08x rc=0x%08x",
                     (uint32_t)running_id, (uint32_t)krc);
             vmch_notify("Vice Machine: reiniciando %s...", launch_title);
+            int exited = 0;
             uint64_t deadline = mono_ms() + 6000ULL;
             while (mono_ms() < deadline) {
-                if (sceSystemServiceGetAppIdOfRunningBigApp() <= 0)
+                if (sceSystemServiceGetAppIdOfRunningBigApp() <= 0) {
+                    exited = 1;
                     break;
-                usleep(250000);
+                }
+                usleep(100000);
             }
-            usleep(1000000);
+            if (!exited) {
+                run_log("restart_game abort: app_id=0x%08x still running after 6000ms",
+                        (uint32_t)running_id);
+                vmch_notify("Vice Machine: %s no se cerro a tiempo; reinicio cancelado", launch_title);
+                run_log_close();
+                return 1;
+            }
+            usleep(500000);
         }
         launch_title_uri(launch_title);
         run_log_close();
         return 0;
     }
 
-    /* Native RAM-only Anti-Double-kstuff Guard */
+    /* Native RAM-only Anti-Double-kstuff Guard (preserve cold-boot last_run.log on warm runs) */
     char warm_reason[48] = {0};
     int warm = is_warm_session(warm_reason, sizeof(warm_reason));
+    run_log_open_path(warm ? VMCH_ACTION_LOG_PATH : VMCH_LOG_PATH);
+    run_log("start version=%s fw=%d.%02d slot=%s default=%s title=%s leonida=%s delay=%ds fan=%dC skip_hen=%d",
+            VMCH_VERSION, fw_dec / 100, fw_dec % 100,
+            slot_val, default_profile, launch_title, leonida_elf,
+            launch_delay_sec, fan_target_c, skip_hen);
     run_log("session=%s", warm_reason);
     if (warm) {
         vmch_notify("Vice Machine: sesion activa (%s) — kstuff/OnionHEN bloqueados", warm_reason);
@@ -1742,6 +1830,7 @@ int main(void) {
     if (!pf) {
         run_log("error profile not found: %s errno=%d", profile_path, errno);
         vmch_notify("Vice Machine: perfil no encontrado\n%s", profile_path);
+        dismiss_webkit_to_home();
         run_log_close();
         return 1;
     }
@@ -1824,7 +1913,8 @@ int main(void) {
             target_elf = resolved_elf;
         } else if (parse_if_fw_directive(line, fw_dec, &cond_match, cond_elf, sizeof(cond_elf))) {
             if (!cond_match || !cond_elf[0]) {
-                last_step_skipped = 1;
+                /* Do NOT set last_step_skipped here: an unmatched @if-fw entry
+                 * must never cancel a sacred !5000/!7000 delay from the prior step. */
                 continue;
             }
             req_name = cond_elf;

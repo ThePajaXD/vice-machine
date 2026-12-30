@@ -256,20 +256,34 @@ static size_t load_payload_sources(PayloadSource *out, size_t max_items) {
     return def_count;
 }
 
-static int download_url_to_file(int tmpl_id, const char *url, const char *dst_path,
+static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, const char *dst_path,
                                 int disable_ssl_verify, int *out_status) {
     if (out_status) *out_status = 0;
+    int active_tmpl = tmpl_id;
+    int temp_tmpl = -1;
     if (disable_ssl_verify) {
-        sceHttp2SslDisableOption(tmpl_id, 0x01); /* SCE_HTTPS_FLAG_SERVER_VERIFY */
+        /* Never disable TLS verification on the shared template; isolate the
+         * relaxed retry in a one-shot template and delete it immediately after. */
+        temp_tmpl = sceHttp2CreateTemplate(http_ctx, "ViceMachine/" VMCH_VERSION, 3, 1);
+        if (temp_tmpl < 0)
+            return temp_tmpl;
+        sceHttp2SetAutoRedirect(temp_tmpl, 1);
+        sceHttp2SetConnectTimeOut(temp_tmpl, 8U * 1000U * 1000U);
+        sceHttp2SetRecvTimeOut(temp_tmpl, 45U * 1000U * 1000U);
+        (void)sceHttp2SslDisableOption(temp_tmpl, 0x01); /* SCE_HTTPS_FLAG_SERVER_VERIFY */
+        active_tmpl = temp_tmpl;
     }
 
-    int req_id = sceHttp2CreateRequestWithURL(tmpl_id, "GET", url, 0);
-    if (req_id < 0)
+    int req_id = sceHttp2CreateRequestWithURL(active_tmpl, "GET", url, 0);
+    if (req_id < 0) {
+        if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
         return req_id;
+    }
 
     int rc = sceHttp2SendRequest(req_id, NULL, 0);
     if (rc < 0) {
         sceHttp2DeleteRequest(req_id);
+        if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
         return rc;
     }
 
@@ -278,6 +292,7 @@ static int download_url_to_file(int tmpl_id, const char *url, const char *dst_pa
     if (out_status) *out_status = status;
     if (rc < 0 || status != 200) {
         sceHttp2DeleteRequest(req_id);
+        if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
         return rc < 0 ? rc : -status;
     }
 
@@ -286,6 +301,7 @@ static int download_url_to_file(int tmpl_id, const char *url, const char *dst_pa
     FILE *out = fopen(part_path, "wb");
     if (!out) {
         sceHttp2DeleteRequest(req_id);
+        if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
         return -errno;
     }
 
@@ -294,6 +310,7 @@ static int download_url_to_file(int tmpl_id, const char *url, const char *dst_pa
         fclose(out);
         unlink(part_path);
         sceHttp2DeleteRequest(req_id);
+        if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
         return -ENOMEM;
     }
 
@@ -312,8 +329,11 @@ static int download_url_to_file(int tmpl_id, const char *url, const char *dst_pa
     }
 
     free(buf);
-    fclose(out);
+    if (fclose(out) != 0 && read_rc >= 0) {
+        read_rc = -EIO;
+    }
     sceHttp2DeleteRequest(req_id);
+    if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
 
     if (read_rc < 0 || total < VMCH_FETCH_MIN_ELF || !is_valid_elf64_file(part_path)) {
         unlink(part_path);
@@ -381,10 +401,10 @@ void payload_fetcher_sync_missing(PayloadSyncStats *out_stats) {
 
         installer_log("[VMCH] Downloading %s...\n", src->name);
         int status = 0;
-        int rc = download_url_to_file(tmpl_id, src->url, dst, 0, &status);
+        int rc = download_url_to_file(http_ctx, tmpl_id, src->url, dst, 0, &status);
         if (rc < 0 && status == 0) {
             /* Retry once relaxing server CA verification for older PS5 firmware CA bundles. */
-            rc = download_url_to_file(tmpl_id, src->url, dst, 1, &status);
+            rc = download_url_to_file(http_ctx, tmpl_id, src->url, dst, 1, &status);
         }
         if (rc == 0) {
             stats.downloaded++;

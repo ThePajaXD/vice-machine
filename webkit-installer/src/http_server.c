@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <microhttpd.h>
 #include <ps5/kernel.h>
 
@@ -129,12 +130,21 @@ static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path
         len = (size_t)destlen;
     }
 
-    FILE *out = fopen(dst_path, "wb");
+    char part_path[384];
+    int pn = snprintf(part_path, sizeof(part_path), "%s.part", dst_path);
+    if (pn <= 0 || (size_t)pn >= sizeof(part_path)) {
+        free(inflated);
+        return;
+    }
+
+    FILE *out = fopen(part_path, "wb");
     if (out) {
         size_t wrote = fwrite(buf, 1, len, out);
-        fclose(out);
-        if (wrote == len) {
+        int close_rc = fclose(out);
+        if (wrote == len && close_rc == 0 && rename(part_path, dst_path) == 0) {
             installer_log("[VMCH] Bootstrapped %s (%zu bytes)\n", dst_path, len);
+        } else {
+            unlink(part_path);
         }
     }
     free(inflated);
@@ -190,6 +200,7 @@ atomic_int http_keep_running = 1;
 atomic_int install_completed = 0;
 atomic_int webkit_data_cleared = 0;
 static atomic_int active_log_waiters = 0;
+static atomic_int sync_in_progress = 0;
 
 static int firmware_supported(struct MHD_Connection *conn) {
     const char *ua = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "User-Agent");
@@ -243,17 +254,26 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
 
     if (strcmp(url, ROUTE_SYNC_PAYLOADS) == 0) {
         allow_cors = 0;
-        bootstrap_vice_machine_data_dir();
-        PayloadSyncStats stats;
-        payload_fetcher_sync_missing(&stats);
-        char body[160];
-        int n = snprintf(body, sizeof(body),
-                         "{\"present\":%d,\"downloaded\":%d,\"failed\":%d,\"offline\":%d}\n",
-                         stats.present, stats.downloaded, stats.failed, stats.offline);
-        resp = MHD_create_response_from_buffer((size_t)(n > 0 ? n : 0), body,
-                                               MHD_RESPMEM_MUST_COPY);
-        MHD_add_response_header(resp, "Content-Type", "application/json");
-        http_status = MHD_HTTP_OK;
+        if (atomic_exchange(&sync_in_progress, 1) != 0) {
+            const char *busy = "{\"error\":\"sync_in_progress\"}\n";
+            resp = MHD_create_response_from_buffer(strlen(busy), (void *)busy,
+                                                   MHD_RESPMEM_PERSISTENT);
+            MHD_add_response_header(resp, "Content-Type", "application/json");
+            http_status = MHD_HTTP_CONFLICT;
+        } else {
+            bootstrap_vice_machine_data_dir();
+            PayloadSyncStats stats;
+            payload_fetcher_sync_missing(&stats);
+            atomic_store(&sync_in_progress, 0);
+            char body[160];
+            int n = snprintf(body, sizeof(body),
+                             "{\"present\":%d,\"downloaded\":%d,\"failed\":%d,\"offline\":%d}\n",
+                             stats.present, stats.downloaded, stats.failed, stats.offline);
+            resp = MHD_create_response_from_buffer((size_t)(n > 0 ? n : 0), body,
+                                                   MHD_RESPMEM_MUST_COPY);
+            MHD_add_response_header(resp, "Content-Type", "application/json");
+            http_status = MHD_HTTP_OK;
+        }
     } else if (strcmp(url, ROUTE_INSTALL) == 0) {
         allow_cors = 0;
         int err = installer_install_app_if_needed();
