@@ -145,6 +145,26 @@ static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path
     bootstrap_file_ex(reg_path, dst_path, 0);
 }
 
+/* Refresh payload_sources.json on upgrade if it still references legacy pre-14.42
+ * URLs (ftpsrv v0.23 or 1.00-13.60 kstuff-ng_v1.06.elf), preserving custom user lists. */
+static void bootstrap_payload_sources_safe(const char *reg_path, const char *dst_path) {
+    FILE *f = fopen(dst_path, "rb");
+    if (!f) {
+        bootstrap_file_ex(reg_path, dst_path, 1);
+        return;
+    }
+    char buf[8192];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    if (n == 0 ||
+        strstr(buf, "kstuff-ng_v1.06.elf") != NULL ||
+        strstr(buf, "ftpsrv/releases/download/v0.23/") != NULL) {
+        installer_log("[VMCH] Upgrading stale pre-14.42 %s\n", dst_path);
+        bootstrap_file_ex(reg_path, dst_path, 1);
+    }
+}
+
 /* Touch an empty marker file only if neither it nor conflicting markers exist. */
 static void touch_flag_if_clean(const char *path, const char *conflict1, const char *conflict2) {
     struct stat st;
@@ -174,7 +194,7 @@ static void bootstrap_vice_machine_data_dir(void) {
 
     bootstrap_file_ex("/bootstrap/vice_runner.elf", VMCH_DATA_DIR "/vice_runner.elf", 1);
     bootstrap_file_if_missing("/bootstrap/config.json", VMCH_DATA_DIR "/config.json");
-    bootstrap_file_if_missing("/bootstrap/payload_sources.json", VMCH_DATA_DIR "/payload_sources.json");
+    bootstrap_payload_sources_safe("/bootstrap/payload_sources.json", VMCH_DATA_DIR "/payload_sources.json");
     bootstrap_file_if_missing("/bootstrap/01_vicefx_fsr4_lite.txt",
                               VMCH_DATA_DIR "/profiles/01_vicefx_fsr4_lite.txt");
     bootstrap_file_if_missing("/bootstrap/02_vicetuner_40fps.txt",

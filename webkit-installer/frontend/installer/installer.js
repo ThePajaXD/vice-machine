@@ -149,7 +149,7 @@
   if (!supported) {
     status.textContent = 'Firmware no soportado: ' + match[1];
     status.className = 'status error';
-    detail.textContent = 'Soportado: PS5 FW 3.00–[[MAX_FW_PLACEHOLDER]].';
+    detail.textContent = 'Soportado: PS5 FW 14.00–[[MAX_FW_PLACEHOLDER]].';
     progress.hidden = true;
     percent.hidden = true;
     fetch('/exit').catch(function () { });

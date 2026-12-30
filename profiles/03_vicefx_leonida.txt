@@ -13,6 +13,7 @@
 # @rmdir /data/viceFx/ps5-fg-patch-seriess-low
 # @rmdir /data/viceFx/ps5-fg-rcas-med
 # @rmdir /data/viceFx/ps5-fg-rcas-high
+# @rmdir /data/viceFx/ps5-fg-color-subtle
 # @rmdir /data/viceFx/ps5-fg-color-vivid
 # @rmdir /data/viceFx/ps5-fg-color-cinema
 # @mkdir /data/viceFx/ps5-fg-gens0

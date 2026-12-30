@@ -5,12 +5,12 @@
     {
       "name": "ftpsrv.elf",
       "critical": true,
-      "url": "https://github.com/ps5-payload-dev/ftpsrv/releases/download/v0.23/ftpsrv-ps5.elf"
+      "url": "https://github.com/drakmor/ftpsrv/releases/download/1.16.2-ng/ftpsrv-ps5.elf"
     },
     {
       "name": "kstuff.elf",
       "critical": true,
-      "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/kstuff-ng_v1.06.elf"
+      "url": "https://github.com/Fenix46/kstuff-ng-14.xx/releases/download/v0.1.8/kstuff.elf"
     },
     {
       "name": "OnionHEN.elf",

@@ -1029,13 +1029,22 @@ def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) 
         warnings.append(f"Unexpected auto_launch_title format: '{title_id}'")
 
     leonida_elf = cfg.get("leonida_elf")
+    leonida_candidates = sorted(
+        p for p in remote_payloads
+        if (p.lower().startswith("leonidaloader") or p.lower().startswith("goodloader"))
+        and p.lower().endswith(".elf")
+    )
     if leonida_elf:
         if leonida_elf not in remote_payloads:
-            errors.append(f"config.json leonida_elf '{leonida_elf}' missing from {REMOTE_BASE}/payloads/")
-    else:
-        leonida_candidates = sorted(p for p in remote_payloads if p.startswith("LeonidaLoader") and p.endswith(".elf"))
-        if leonida_candidates:
-            leonida_elf = leonida_candidates[-1]
+            if leonida_candidates:
+                warnings.append(
+                    f"config.json leonida_elf '{leonida_elf}' missing; runner will fallback to '{leonida_candidates[-1]}'"
+                )
+                leonida_elf = leonida_candidates[-1]
+            else:
+                errors.append(f"config.json leonida_elf '{leonida_elf}' missing from {REMOTE_BASE}/payloads/")
+    elif leonida_candidates:
+        leonida_elf = leonida_candidates[-1]
 
     checks["config"] = {
         "default_profile": default_profile,
@@ -1060,6 +1069,7 @@ def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) 
 
         missing_elfs = []
         uses_leonida = False
+        skip_hen = bool(cfg.get("skip_hen", False))
         for line in text.splitlines():
             s = line.strip()
             if s.startswith("#") and "@leonida" in s.lower():
@@ -1069,8 +1079,11 @@ def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) 
                 continue
             if not s or s.startswith("#") or s.startswith("!"):
                 continue
-            if s.lower().endswith(".elf") and s not in remote_payloads:
-                missing_elfs.append(s)
+            if s.lower().endswith(".elf"):
+                if skip_hen and s.lower() == "onionhen.elf":
+                    continue
+                if s not in remote_payloads:
+                    missing_elfs.append(s)
 
         if missing_elfs:
             errors.append(f"{pname}: missing payload(s): {', '.join(sorted(set(missing_elfs)))}")

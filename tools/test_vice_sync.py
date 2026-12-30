@@ -443,6 +443,29 @@ def test_run_doctor():
     assert any("3000ms" in e for e in bad_rep["errors"])
     assert any("missing.elf" in e for e in bad_rep["errors"])
 
+    # FW 14.xx skip_hen=true + GoodLoader.elf fallback must stay healthy
+    elnino_client = MockFtpClient({
+        "/data/vice_machine/config.json": json.dumps({
+            "default_profile": "03_vicefx_leonida.txt",
+            "auto_launch_title": "PPSA01547",
+            "leonida_elf": "LeonidaLoader_v0.8.elf",
+            "skip_hen": True,
+        }).encode("utf-8"),
+        "/data/vice_machine/profiles/03_vicefx_leonida.txt": (
+            b"ftpsrv.elf\n!5000\nkstuff.elf\n!7000\nOnionHEN.elf\n!3000\n"
+            b"ps5-vicefx.elf\n!1000\nps5debug-NG.elf\n!1000\n# @leonida\n"
+        ),
+        "/data/vice_machine/payloads/ftpsrv.elf": elf_ok,
+        "/data/vice_machine/payloads/kstuff.elf": elf_ok,
+        "/data/vice_machine/payloads/ps5-vicefx.elf": elf_ok,
+        "/data/vice_machine/payloads/ps5debug-NG.elf": elf_ok,
+        "/data/vice_machine/payloads/GoodLoader.elf": elf_ok,
+    })
+    el_rep = vice_sync.run_doctor(elnino_client)
+    assert el_rep["healthy"] is True, el_rep["errors"]
+    assert el_rep["checks"]["config"]["leonida_elf"] == "GoodLoader.elf"
+    assert any("GoodLoader.elf" in w for w in el_rep["warnings"])
+
 
 def main():
     test_isolation_guard()

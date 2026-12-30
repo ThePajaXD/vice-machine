@@ -55,6 +55,8 @@
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
 #define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
+#define VMCH_VFX_LOADER_LOG_PATH "/data/viceFx/ps5-framegen-logs/ps5-fg-loader.txt"
+#define VMCH_VFX_ARMED_PID_PATH "/data/viceFx/ps5-fg-armed.pid"
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
 #define VMCH_PS5DEBUG_PORT 744
 #define VMCH_FAN_DEVICE "/dev/icc_fan"
@@ -81,6 +83,9 @@ static FILE *g_log_fp = NULL;
 static uint64_t g_start_ms = 0;
 static time_t g_vfx_before_mtime = 0;
 static time_t g_vfx_ok_before_mtime = 0;
+static time_t g_vfx_loader_before_mtime = 0;
+static off_t g_vfx_loader_before_size = 0;
+static int g_vfx_had_armed = 0;
 static char g_vfx_before_snap[256] = {0};
 static int g_vfx_snap_taken = 0;
 
@@ -400,16 +405,29 @@ static int is_leonida_loader_name(const char *name) {
     if (!name)
         return 0;
     size_t len = strlen(name);
-    if (len < 17) /* LeonidaLoader.elf */
+    if (len < 14) /* GoodLoader.elf */
         return 0;
     if (!str_ieq(name + len - 4, ".elf"))
         return 0;
-    const char *prefix = "leonidaloader";
-    for (size_t i = 0; i < 13; i++) {
-        if (tolower((unsigned char)name[i]) != prefix[i])
-            return 0;
+    static const char *const prefixes[] = { "leonidaloader", "goodloader" };
+    for (size_t k = 0; k < 2; k++) {
+        size_t plen = strlen(prefixes[k]);
+        if (len < plen + 4)
+            continue;
+        int ok = 1;
+        for (size_t i = 0; i < plen; i++) {
+            if (tolower((unsigned char)name[i]) != prefixes[k][i]) {
+                ok = 0;
+                break;
+            }
+        }
+        if (ok) {
+            char next = name[plen];
+            if (next == '.' || next == '_' || next == '-')
+                return 1;
+        }
     }
-    return 1;
+    return 0;
 }
 
 static int validate_elf_header_file(const char *filepath) {
@@ -497,7 +515,7 @@ static int payload_stem_matches(const char *wanted, const char *cand) {
         return match_stem_prefix(cand, "vicetuner");
     if (str_istarts_with(wanted, "pldmgr"))
         return match_stem_prefix(cand, "pldmgr");
-    if (str_istarts_with(wanted, "leonidaloader"))
+    if (str_istarts_with(wanted, "leonidaloader") || str_istarts_with(wanted, "goodloader"))
         return is_leonida_loader_name(cand);
 
     /* Generic stem fallback: strip ".elf" from wanted and require boundary. */
@@ -898,7 +916,9 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
             arg++;
         int sec = *arg ? atoi(arg) : 180;
         int wrc = wait_for_vicefx_ready(sec, 1);
-        if (wrc != 0) {
+        if (wrc == -3) {
+            vmch_notify("Vice Machine: ViceFX omitido en este build; continuando...");
+        } else if (wrc != 0) {
             if (wrc == -1)
                 vmch_notify("Vice Machine: timeout esperando ViceFX 3D (post-launch omitido)");
             *post_aborted = 1;
@@ -913,7 +933,9 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
             arg++;
         int sec = *arg ? atoi(arg) : 180;
         int wrc = wait_for_vicefx_ready(sec, has_leonida);
-        if (wrc != 0) {
+        if (wrc == -3) {
+            vmch_notify("Vice Machine: ViceFX omitido en este build; continuando...");
+        } else if (wrc != 0) {
             if (wrc == -1)
                 vmch_notify("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
             *post_aborted = 1;
@@ -1030,7 +1052,7 @@ static void load_config(char *default_profile, size_t prof_len,
                         int *fan_target_c,
                         int *skip_hen) {
     snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
-    resolve_gtavi_title("PPSA38500", launch_title, title_len);
+    snprintf(launch_title, title_len, "PPSA38500");
     snprintf(leonida_elf, leonida_len, "LeonidaLoader_v0.8.elf");
     *launch_delay_sec = 0;
     if (fan_target_c) *fan_target_c = VMCH_FAN_DEFAULT_C;
@@ -1039,8 +1061,10 @@ static void load_config(char *default_profile, size_t prof_len,
     char cfg_path[256];
     snprintf(cfg_path, sizeof(cfg_path), "%s/config.json", VMCH_DATA_DIR);
     FILE *f = fopen(cfg_path, "rb");
-    if (!f)
+    if (!f) {
+        resolve_gtavi_title("PPSA38500", launch_title, title_len);
         return;
+    }
 
     char buf[4096];
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
@@ -1327,9 +1351,52 @@ static int read_vfx_ok_mtime(time_t *out_mtime) {
 }
 
 static void snapshot_vfx_status(void) {
+    struct stat st;
     read_vfx_status_snap(&g_vfx_before_mtime, g_vfx_before_snap, sizeof(g_vfx_before_snap));
     read_vfx_ok_mtime(&g_vfx_ok_before_mtime);
+    if (stat(VMCH_VFX_LOADER_LOG_PATH, &st) == 0) {
+        g_vfx_loader_before_mtime = st.st_mtime;
+        g_vfx_loader_before_size = st.st_size;
+    } else {
+        g_vfx_loader_before_mtime = 0;
+        g_vfx_loader_before_size = 0;
+    }
+    g_vfx_had_armed = (stat(VMCH_VFX_ARMED_PID_PATH, &st) == 0) ? 1 : 0;
     g_vfx_snap_taken = 1;
+}
+
+static int check_vicefx_refused(int allow_stale) {
+    struct stat st;
+    if (stat(VMCH_VFX_LOADER_LOG_PATH, &st) != 0 || st.st_size <= 0)
+        return 0;
+    if (!allow_stale && g_vfx_loader_before_mtime > 0) {
+        if (st.st_mtime < g_vfx_loader_before_mtime)
+            return 0;
+        if (st.st_mtime == g_vfx_loader_before_mtime &&
+            st.st_size == g_vfx_loader_before_size)
+            return 0;
+    }
+
+    FILE *f = fopen(VMCH_VFX_LOADER_LOG_PATH, "rb");
+    if (!f)
+        return 0;
+    if (st.st_size > 1024)
+        fseek(f, -1024, SEEK_END);
+    char tail[1025];
+    size_t n = fread(tail, 1, sizeof(tail) - 1, f);
+    tail[n] = '\0';
+    fclose(f);
+
+    if (strstr(tail, "game check refused") ||
+        strstr(tail, "not a game build this payload knows")) {
+        return 1;
+    }
+    if (strstr(tail, "ps5-fg: done")) {
+        struct stat arm_st;
+        if (stat(VMCH_VFX_ARMED_PID_PATH, &arm_st) != 0)
+            return 1;
+    }
+    return 0;
 }
 
 static int has_vfx_v1_token(const char *buf) {
@@ -1463,6 +1530,10 @@ static int wait_for_vicefx_ready(int timeout_sec, int wait_live) {
                 run_log("wait-vicefx-live: module ok mtime=%lld, waiting for 3D world%s...",
                         (long long)ok_mtime, want_fsr4 ? " + ups=fsr4" : "");
             }
+        }
+        if (check_vicefx_refused(0)) {
+            run_log("wait-vicefx refused/exited cleanly (no patches written; continuing post-launch)");
+            return -3;
         }
         usleep(500000);
     }
@@ -1647,16 +1718,17 @@ int main(void) {
                                  resolved, sizeof(resolved))) {
             run_log("action=LEONIDA missing in %s/payloads/ and %s",
                     VMCH_DATA_DIR, VMCH_PLDMGR_PAYLOADS_DIR);
-            vmch_notify("Vice Machine: LeonidaLoader*.elf no encontrado");
+            vmch_notify("Vice Machine: LeonidaLoader/GoodLoader no encontrado");
             run_log_close();
             return 1;
         }
         /* Guard against 0x8f6b000 / FSR4-compile collision right after ACTION:RESTART_GAME:
          * require ViceFX live 3D status (base > 0, and ups=fsr4* when FSR4 is enabled)
-         * before injecting LeonidaLoader_v0.8.elf. */
+         * before injecting LeonidaLoader_v0.8.elf, unless ViceFX already refused this build. */
         struct stat vfx_pid_st;
         if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 &&
-            stat("/data/viceFx/ps5-fg-auto.pid", &vfx_pid_st) == 0) {
+            stat("/data/viceFx/ps5-fg-auto.pid", &vfx_pid_st) == 0 &&
+            !check_vicefx_refused(1)) {
             time_t vfx_mtime = 0;
             char st_buf[256];
             int have_st = read_vfx_status_snap(&vfx_mtime, st_buf, sizeof(st_buf));
@@ -1675,17 +1747,19 @@ int main(void) {
                 run_log("action=LEONIDA waiting for ViceFX 3D+FSR4 (have_st=%d base=%d ups=%s age=%llds)",
                         have_st, base_val, ups, (long long)(now_s - vfx_mtime));
                 vmch_notify("Vice Machine: esperando ViceFX FSR4 antes de Leonida...");
-                if (wait_for_vicefx_ready(45, 1) != 0) {
-                    run_log("action=LEONIDA abort: ViceFX not ready after 45s");
+                int lwrc = wait_for_vicefx_ready(45, 1);
+                if (lwrc != 0 && lwrc != -3) {
+                    run_log("action=LEONIDA abort: ViceFX not ready after 45s (rc=%d)", lwrc);
                     vmch_notify("Vice Machine: ViceFX no listo; Leonida cancelado por seguridad");
                     run_log_close();
                     return 1;
                 }
             }
         }
-        /* Ensure ps5debug-NG (:744) is running so Leonida code toggles work even
-         * if a prior post-launch step was skipped. */
-        if (!tcp_port_open(VMCH_PS5DEBUG_PORT)) {
+        /* Ensure ps5debug-NG (:744) is running for LeonidaLoader*.elf code toggles.
+         * GoodLoader.elf attaches natively via its own daemon and does not need :744. */
+        int needs_ps5debug = !str_istarts_with(resolved, "goodloader");
+        if (needs_ps5debug && !tcp_port_open(VMCH_PS5DEBUG_PORT)) {
             char dbg_path[448];
             char dbg_name[128];
             int dbg_from_pldmgr = 0;

@@ -55,11 +55,11 @@ typedef struct {
 } PayloadSource;
 
 static const PayloadSource k_default_sources[] = {
-    { "ftpsrv.elf",      "https://github.com/ps5-payload-dev/ftpsrv/releases/download/v0.23/ftpsrv-ps5.elf" },
-    { "kstuff.elf",      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/kstuff-ng_v1.06.elf" },
+    { "ftpsrv.elf",      "https://github.com/drakmor/ftpsrv/releases/download/1.16.2-ng/ftpsrv-ps5.elf" },
+    { "kstuff.elf",      "https://github.com/Fenix46/kstuff-ng-14.xx/releases/download/v0.1.8/kstuff.elf" },
     { "OnionHEN.elf",    "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.0.0-beta10.elf" },
     { "vrr-on.elf",      "https://github.com/hadobedo/ps5-freesync-vrr-unlock/releases/download/v1.3.9/vrr-on.elf" },
-    { "ps5-vicefx.elf",  "https://github.com/windystrife/ps5-vicefx/releases/download/v1.1.2/ps5-vicefx-1.1.2.elf" },
+    { "ps5-vicefx.elf",  "https://github.com/windystrife/ps5-vicefx/releases/download/v1.1.3-test2/ps5-vicefx-1.1.3-test2.elf" },
     { "ps5debug-NG.elf", "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/ps5debug-NG_1.3.5.elf" },
     { "pldmgr.elf",      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/pldmgr_v0.6.7.elf" },
     { "vicetuner.elf",   "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf" },
@@ -327,14 +327,41 @@ static int download_url_to_file(int tmpl_id, const char *url, const char *dst_pa
     return 0;
 }
 
+static int is_skip_hen_configured(void) {
+    char cfg_path[256];
+    snprintf(cfg_path, sizeof(cfg_path), "%s/config.json", VMCH_DATA_DIR);
+    FILE *f = fopen(cfg_path, "rb");
+    if (!f)
+        return 1; /* 14.xx beta default: skip OnionHEN unless explicitly disabled */
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    const char *p = strstr(buf, "\"skip_hen\"");
+    if (!p)
+        return 1;
+    p = strchr(p + 10, ':');
+    if (!p)
+        return 1;
+    p++;
+    while (*p && isspace((unsigned char)*p))
+        p++;
+    return (strncmp(p, "true", 4) == 0 || *p == '1');
+}
+
 void payload_fetcher_sync_missing(PayloadSyncStats *out_stats) {
     PayloadSyncStats stats = {0, 0, 0, 0};
     PayloadSource sources[VMCH_MAX_SOURCES];
     size_t count = load_payload_sources(sources, VMCH_MAX_SOURCES);
+    int skip_hen = is_skip_hen_configured();
 
     size_t missing_idx[VMCH_MAX_SOURCES];
     size_t missing_count = 0;
     for (size_t i = 0; i < count; i++) {
+        if (skip_hen && str_istarts_local(sources[i].name, "onionhen")) {
+            installer_log("[VMCH] Skipping %s download (skip_hen=true)\n", sources[i].name);
+            continue;
+        }
         if (payload_already_available(sources[i].name)) {
             stats.present++;
         } else {
