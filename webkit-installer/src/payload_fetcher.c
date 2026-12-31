@@ -52,19 +52,142 @@ extern int sceHttp2ReadData(int, void *, size_t);
 typedef struct {
     char name[96];
     char url[384];
+    char sha256[65];
 } PayloadSource;
 
 static const PayloadSource k_default_sources[] = {
-    { "ftpsrv.elf",      "https://github.com/ps5-payload-dev/ftpsrv/releases/download/v0.23/ftpsrv-ps5.elf" },
-    { "kstuff.elf",      "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.05/kstuff.elf" },
-    { "OnionHEN.elf",    "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.1.0.elf" },
-    { "vrr-on.elf",      "https://github.com/hadobedo/ps5-freesync-vrr-unlock/releases/download/v1.3.9/vrr-on.elf" },
-    { "ps5-vicefx.elf",  "https://github.com/windystrife/ps5-vicefx/releases/download/v1.1.2/ps5-vicefx-1.1.2.elf" },
-    { "ps5debug-NG.elf", "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/ps5debug-NG_1.3.5.elf" },
-    { "pldmgr.elf",      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/pldmgr_v0.6.7.elf" },
-    { "vicetuner.elf",   "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf" },
-    { "wheelpad.elf",    "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.0/wheelpad-ffb.elf" },
+    { "ftpsrv.elf",
+      "https://github.com/ps5-payload-dev/ftpsrv/releases/download/v0.23/ftpsrv-ps5.elf",
+      "93a20d6279e41af4a3d7c5d19edfa7954711a30e6dee921f7a33f3e447ef2ab9" },
+    { "kstuff.elf",
+      "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.06/kstuff.elf",
+      "6dc551d67cbdf35fcaa5bf7f6f23c69e41b0304ebad8f32c5c5a19f1563663e3" },
+    { "OnionHEN.elf",
+      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/onionHEN_v1.1.0.elf",
+      "a88f144b6b4b9c034ed54589be2193dcfa05c913f7391f5071ed78d5b5c36b67" },
+    { "vrr-on.elf",
+      "https://github.com/hadobedo/ps5-freesync-vrr-unlock/releases/download/v1.3.9/vrr-on.elf",
+      "a18dd334050eabc896860fbd40d8dd841ce79e17f542339af77b948811efe592" },
+    { "ps5-vicefx.elf",
+      "https://github.com/windystrife/ps5-vicefx/releases/download/v1.1.2/ps5-vicefx-1.1.2.elf",
+      "cf5eff9bae0304ed0cdcc5754f220e74360007a3027e7c26048a41e4bbafe461" },
+    { "ps5debug-NG.elf",
+      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/ps5debug-NG_1.3.5.elf",
+      "a71392faca9a02439973f82daac72180f22a1bae1054b6f3d8dae81af22bddf1" },
+    { "pldmgr.elf",
+      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/pldmgr_v0.6.7.elf",
+      "08a7d721f2f266f292cbb13d64d6b1e21f671b75e8d7c87b2cb098e9ccb844fb" },
+    { "vicetuner.elf",
+      "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf",
+      "ec3637ce619dadb31b15e117c5bb8e8ac5e974dfebf4fa6d5f79ea151549447c" },
+    { "wheelpad.elf",
+      "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.1/wheelpad-ffb.elf",
+      "15fe3cf9abc001800f4cdfdc81949c99755741b1ff8829f580fba1219eedb8ce" },
 };
+
+/* Minimal clean-room FIPS 180-4 SHA-256 for streaming payload integrity verification. */
+typedef struct {
+    uint32_t state[8];
+    uint64_t bitlen;
+    uint8_t data[64];
+    size_t datalen;
+} VmchSha256;
+
+static const uint32_t k_sha256_k[64] = {
+    0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+    0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+    0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+    0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+    0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+    0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+    0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+    0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+};
+
+static inline uint32_t sha256_rotr(uint32_t x, uint32_t n) {
+    return (x >> n) | (x << (32u - n));
+}
+
+static void sha256_transform(VmchSha256 *ctx, const uint8_t block[64]) {
+    uint32_t m[64];
+    for (int i = 0; i < 16; i++) {
+        m[i] = ((uint32_t)block[i * 4] << 24) | ((uint32_t)block[i * 4 + 1] << 16) |
+               ((uint32_t)block[i * 4 + 2] << 8) | (uint32_t)block[i * 4 + 3];
+    }
+    for (int i = 16; i < 64; i++) {
+        uint32_t s0 = sha256_rotr(m[i - 15], 7) ^ sha256_rotr(m[i - 15], 18) ^ (m[i - 15] >> 3);
+        uint32_t s1 = sha256_rotr(m[i - 2], 17) ^ sha256_rotr(m[i - 2], 19) ^ (m[i - 2] >> 10);
+        m[i] = m[i - 16] + s0 + m[i - 7] + s1;
+    }
+    uint32_t a = ctx->state[0], b = ctx->state[1], c = ctx->state[2], d = ctx->state[3];
+    uint32_t e = ctx->state[4], f = ctx->state[5], g = ctx->state[6], h = ctx->state[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t S1 = sha256_rotr(e, 6) ^ sha256_rotr(e, 11) ^ sha256_rotr(e, 25);
+        uint32_t ch = (e & f) ^ ((~e) & g);
+        uint32_t t1 = h + S1 + ch + k_sha256_k[i] + m[i];
+        uint32_t S0 = sha256_rotr(a, 2) ^ sha256_rotr(a, 13) ^ sha256_rotr(a, 22);
+        uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+        uint32_t t2 = S0 + maj;
+        h = g; g = f; f = e; e = d + t1;
+        d = c; c = b; b = a; a = t1 + t2;
+    }
+    ctx->state[0] += a; ctx->state[1] += b; ctx->state[2] += c; ctx->state[3] += d;
+    ctx->state[4] += e; ctx->state[5] += f; ctx->state[6] += g; ctx->state[7] += h;
+}
+
+static void sha256_init(VmchSha256 *ctx) {
+    ctx->datalen = 0;
+    ctx->bitlen = 0;
+    ctx->state[0] = 0x6a09e667u; ctx->state[1] = 0xbb67ae85u;
+    ctx->state[2] = 0x3c6ef372u; ctx->state[3] = 0xa54ff53au;
+    ctx->state[4] = 0x510e527fu; ctx->state[5] = 0x9b05688cu;
+    ctx->state[6] = 0x1f83d9abu; ctx->state[7] = 0x5be0cd19u;
+}
+
+static void sha256_update(VmchSha256 *ctx, const uint8_t *in, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        ctx->data[ctx->datalen++] = in[i];
+        if (ctx->datalen == 64) {
+            sha256_transform(ctx, ctx->data);
+            ctx->bitlen += 512;
+            ctx->datalen = 0;
+        }
+    }
+}
+
+static void sha256_final_hex(VmchSha256 *ctx, char out_hex[65]) {
+    size_t i = ctx->datalen;
+    ctx->data[i++] = 0x80;
+    if (i > 56) {
+        while (i < 64) ctx->data[i++] = 0;
+        sha256_transform(ctx, ctx->data);
+        i = 0;
+    }
+    while (i < 56) ctx->data[i++] = 0;
+    ctx->bitlen += (uint64_t)ctx->datalen * 8ULL;
+    for (int j = 0; j < 8; j++) {
+        ctx->data[63 - j] = (uint8_t)((ctx->bitlen >> (j * 8)) & 0xffu);
+    }
+    sha256_transform(ctx, ctx->data);
+    static const char hex[] = "0123456789abcdef";
+    for (int j = 0; j < 8; j++) {
+        uint32_t w = ctx->state[j];
+        for (int b = 0; b < 4; b++) {
+            uint8_t byte = (uint8_t)((w >> ((3 - b) * 8)) & 0xffu);
+            out_hex[(j * 4 + b) * 2] = hex[(byte >> 4) & 0xfu];
+            out_hex[(j * 4 + b) * 2 + 1] = hex[byte & 0xfu];
+        }
+    }
+    out_hex[64] = '\0';
+}
+
+static int is_valid_sha256_hex(const char *s) {
+    if (!s || strlen(s) != 64) return 0;
+    for (int i = 0; i < 64; i++) {
+        if (!isxdigit((unsigned char)s[i])) return 0;
+    }
+    return 1;
+}
 
 static int str_ieq_local(const char *a, const char *b) {
     if (!a || !b) return 0;
@@ -138,6 +261,8 @@ static int stem_matches_local(const char *wanted, const char *cand) {
     else if (str_istarts_local(wanted, "ps5-vicefx")) stem = "ps5-vicefx";
     else if (str_istarts_local(wanted, "vicetuner")) stem = "vicetuner";
     else if (str_istarts_local(wanted, "pldmgr")) stem = "pldmgr";
+    else if (str_istarts_local(wanted, "wheelpad")) stem = "wheelpad";
+    else if (str_istarts_local(wanted, "leonidaloader")) stem = "leonidaloader";
 
     if (stem) {
         size_t slen = strlen(stem);
@@ -147,6 +272,21 @@ static int stem_matches_local(const char *wanted, const char *cand) {
         }
         if (strcmp(stem, "ps5-vicefx") == 0 && str_istarts_local(cand, "vicefx")) {
             char c = cand[6];
+            if (c == '.' || c == '-' || c == '_') return 1;
+        }
+        return 0;
+    }
+
+    /* Generic stem fallback: strip ".elf" from wanted and require boundary. */
+    size_t wlen = strlen(wanted);
+    if (wlen > 4 && str_iends_local(wanted, ".elf")) {
+        char gen[96];
+        size_t copy = wlen - 4;
+        if (copy >= sizeof(gen)) copy = sizeof(gen) - 1;
+        memcpy(gen, wanted, copy);
+        gen[copy] = '\0';
+        if (str_istarts_local(cand, gen)) {
+            char c = cand[copy];
             if (c == '.' || c == '-' || c == '_') return 1;
         }
     }
@@ -198,21 +338,27 @@ static int payload_already_available(const char *name) {
 static int parse_json_field_in_range(const char *start, const char *end,
                                      const char *key, char *out, size_t out_len) {
     char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(start, pat);
-    if (!p || p >= end) return 0;
-    p = strchr(p + strlen(pat), ':');
-    if (!p || p >= end) return 0;
-    p++;
-    while (p < end && isspace((unsigned char)*p)) p++;
-    if (p >= end || *p != '"') return 0;
-    p++;
-    size_t i = 0;
-    while (p < end && *p != '"' && i + 1 < out_len) {
-        out[i++] = *p++;
+    size_t pat_len = (size_t)snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = start;
+    while (p < end && (p = strstr(p, pat)) != NULL && p < end) {
+        const char *q = p + pat_len;
+        while (q < end && isspace((unsigned char)*q)) q++;
+        if (q < end && *q == ':') {
+            q++;
+            while (q < end && isspace((unsigned char)*q)) q++;
+            if (q >= end || *q != '"') return 0;
+            q++;
+            size_t i = 0;
+            while (q < end && *q != '"' && i + 1 < out_len) {
+                if (*q == '\\' && q + 1 < end) q++;
+                out[i++] = *q++;
+            }
+            out[i] = '\0';
+            return i > 0;
+        }
+        p += pat_len;
     }
-    out[i] = '\0';
-    return i > 0;
+    return 0;
 }
 
 static size_t load_payload_sources(PayloadSource *out, size_t max_items) {
@@ -236,12 +382,19 @@ static size_t load_payload_sources(PayloadSource *out, size_t max_items) {
                 if (!obj_end) break;
                 char name[96] = {0};
                 char url[384] = {0};
+                char sha[65] = {0};
                 if (parse_json_field_in_range(obj, obj_end, "name", name, sizeof(name)) &&
                     parse_json_field_in_range(obj, obj_end, "url", url, sizeof(url)) &&
                     is_safe_name_local(name) &&
                     strncmp(url, "https://", 8) == 0) {
                     snprintf(out[count].name, sizeof(out[count].name), "%s", name);
                     snprintf(out[count].url, sizeof(out[count].url), "%s", url);
+                    if (parse_json_field_in_range(obj, obj_end, "sha256", sha, sizeof(sha)) &&
+                        is_valid_sha256_hex(sha)) {
+                        snprintf(out[count].sha256, sizeof(out[count].sha256), "%s", sha);
+                    } else {
+                        out[count].sha256[0] = '\0';
+                    }
                     count++;
                 }
                 cur = obj_end + 1;
@@ -258,13 +411,15 @@ static size_t load_payload_sources(PayloadSource *out, size_t max_items) {
 }
 
 static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, const char *dst_path,
-                                int disable_ssl_verify, int *out_status) {
+                                const char *expected_sha256, int disable_ssl_verify, int *out_status) {
     if (out_status) *out_status = 0;
     int active_tmpl = tmpl_id;
     int temp_tmpl = -1;
     if (disable_ssl_verify) {
-        /* Never disable TLS verification on the shared template; isolate the
-         * relaxed retry in a one-shot template and delete it immediately after. */
+        /* Never disable TLS verification without an exact pinned SHA-256 digest. */
+        if (!is_valid_sha256_hex(expected_sha256))
+            return -EACCES;
+        /* Isolate the relaxed retry in a one-shot template and delete it immediately after. */
         temp_tmpl = sceHttp2CreateTemplate(http_ctx, "ViceMachine/" VMCH_VERSION, 3, 1);
         if (temp_tmpl < 0)
             return temp_tmpl;
@@ -315,6 +470,10 @@ static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, cons
         return -ENOMEM;
     }
 
+    VmchSha256 sha;
+    int verify_sha = is_valid_sha256_hex(expected_sha256);
+    if (verify_sha) sha256_init(&sha);
+
     size_t total = 0;
     int read_rc = 0;
     while ((read_rc = sceHttp2ReadData(req_id, buf, VMCH_FETCH_CHUNK)) > 0) {
@@ -326,6 +485,7 @@ static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, cons
             read_rc = -EIO;
             break;
         }
+        if (verify_sha) sha256_update(&sha, buf, (size_t)read_rc);
         total += (size_t)read_rc;
     }
 
@@ -339,6 +499,17 @@ static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, cons
     if (read_rc < 0 || total < VMCH_FETCH_MIN_ELF || !is_valid_elf64_file(part_path)) {
         unlink(part_path);
         return read_rc < 0 ? read_rc : -EINVAL;
+    }
+
+    if (verify_sha) {
+        char got_hex[65];
+        sha256_final_hex(&sha, got_hex);
+        if (!str_ieq_local(got_hex, expected_sha256)) {
+            installer_log("[VMCH] SHA-256 mismatch for %s (got %.12s != expected %.12s)\n",
+                          dst_path, got_hex, expected_sha256);
+            unlink(part_path);
+            return -EILSEQ;
+        }
     }
 
     if (rename(part_path, dst_path) != 0) {
@@ -402,10 +573,10 @@ void payload_fetcher_sync_missing(PayloadSyncStats *out_stats) {
 
         installer_log("[VMCH] Downloading %s...\n", src->name);
         int status = 0;
-        int rc = download_url_to_file(http_ctx, tmpl_id, src->url, dst, 0, &status);
-        if (rc < 0 && status == 0) {
-            /* Retry once relaxing server CA verification for older PS5 firmware CA bundles. */
-            rc = download_url_to_file(http_ctx, tmpl_id, src->url, dst, 1, &status);
+        int rc = download_url_to_file(http_ctx, tmpl_id, src->url, dst, src->sha256, 0, &status);
+        if (rc < 0 && status == 0 && is_valid_sha256_hex(src->sha256)) {
+            /* Retry once relaxing CA verification ONLY when a pinned SHA-256 guards integrity. */
+            rc = download_url_to_file(http_ctx, tmpl_id, src->url, dst, src->sha256, 1, &status);
         }
         if (rc == 0) {
             stats.downloaded++;

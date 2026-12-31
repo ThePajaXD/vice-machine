@@ -1,4 +1,4 @@
-// Vice Machine Launcher UI (VMCH00001 :18184) — Ultra-Light 4-Icon Minimalist Edition
+// Vice Machine Launcher UI (VMCH00001 :18184) — Ultra-Light 5-Icon Minimalist Edition
 // Author: @ThePajaXD (MIT License)
 //
 // Zero PNG bitmap decoding, pure inline SVG icons, 10 Hz gamepad polling (stopped on launch),
@@ -128,7 +128,7 @@
   el('span', null, titleRow, PAGE.version ? 'v' + PAGE.version : 'BETA', 'beta-pill');
   el('div', 'brandMeta', brandText, 'VMCH00001 · :18184 · ' + DATA_DIR + '/');
 
-  // 4-Icon Minimalist Profile Grid
+  // 5-Icon Minimalist Profile Grid
   var profileSection = el('section', 'profileSection', loader);
   var sectionHead = el('div', null, profileSection, null, 'section-head');
   el('span', null, sectionHead, 'Perfiles (' + GAME_TITLE_ID + ')');
@@ -557,6 +557,19 @@
     gamepadTimerId = setInterval(pollGamepad, 100);
   }
   window.addEventListener('gamepadconnected', startGamepad);
+  window.addEventListener('pagehide', function () {
+    stopCountdown();
+    stopGamepad();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      stopCountdown();
+      stopGamepad();
+    } else if (mode === 'select' || mode === 'guard') {
+      startGamepad();
+      if (mode === 'select' && !paused) startCountdown();
+    }
+  });
   startGamepad();
 
   // Patch VMCH_PROFILE_SLOT in-place inside vice-runner ELF ArrayBuffer (zero extra copies).

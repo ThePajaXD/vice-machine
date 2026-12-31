@@ -37,7 +37,7 @@ ifndef BUILD_TITLE
 BUILD_TITLE := $(shell $(PYTHON) tools/gen_version.py --title)
 endif
 
-ELFLDR_TAG ?= v0.28-8e1af35
+ELFLDR_TAG ?= v0.28.1-8e1af35
 ELFLDR_VIRTUAL := shared/elfldr-ps5-$(ELFLDR_TAG).elf
 RUNNER_ELF := build/vice_runner.elf
 RUNNER_VIRTUAL := vice-runner-$(BUILD_VERSION).elf

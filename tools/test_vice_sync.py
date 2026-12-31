@@ -429,6 +429,13 @@ def test_run_doctor():
     assert any("hands off" in w for w in rep["warnings"])
     assert "ftpsrv.elf" in rep["checks"]["payload_hashes"]
 
+    # G29 safe_mode=0 and missing lfc-even must trigger doctor warnings
+    client.files["/data/wheelprobe/ffb.conf"] = b"spring = 42\nsafe_mode = 0\n"
+    del client.files["/data/ps5-vrr-unlock/lfc-even"]
+    rep2 = vice_sync.run_doctor(client)
+    assert any("safe_mode=0" in w for w in rep2["warnings"])
+    assert any("lfc-even" in w for w in rep2["warnings"])
+
     # Sacred delay violation + missing payload must fail healthy=False
     bad_client = MockFtpClient({
         "/data/vice_machine/config.json": b'{"default_profile": "01_bad.txt"}',

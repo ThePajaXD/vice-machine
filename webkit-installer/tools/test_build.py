@@ -144,9 +144,18 @@ def main():
     assert cfg["data_dir"] == "/data/vice_machine"
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
     sources = json.loads(open(os.path.join(profiles_dir, "defaults", "payload_sources.json"), encoding="utf-8").read())
+    fetcher_src = open(os.path.join(ROOT, "src", "payload_fetcher.c"), encoding="utf-8").read()
     assert len(sources["payloads"]) >= 6
     for src in sources["payloads"]:
         assert src["url"].startswith("https://"), f"Non-HTTPS URL: {src}"
+        sha = src.get("sha256", "")
+        assert len(sha) == 64 and all(c in "0123456789abcdef" for c in sha.lower()), f"Missing/invalid sha256: {src}"
+        assert src["url"] in fetcher_src, f"payload_fetcher.c out of sync for URL {src['url']}"
+        assert sha in fetcher_src, f"payload_fetcher.c out of sync for sha256 of {src['name']}"
+    assert_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), "sha256_final_hex")
+    assert_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), '"wheelpad"')
+    assert_contains(os.path.join(ROOT, "include", "vmch_proc.h"), "ENOMEM")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "visibilitychange")
 
     for pname in (
         "01_vicefx_fsr4_lite.txt",
@@ -161,6 +170,21 @@ def main():
         assert_contains(ppath, "ps5debug-NG.elf")
         assert_contains(ppath, "vrr-on.elf")
         assert_contains(ppath, "pldmgr.elf")
+
+    # Enforce identical ViceFX Lite @mkdir/@rmdir directive sets across profiles 01, 03, 05
+    def vfx_flag_lines(name):
+        return [
+            ln.strip()
+            for ln in open(os.path.join(profiles_dir, name), encoding="utf-8")
+            if ln.strip().startswith(("# @mkdir /data/viceFx/", "# @rmdir /data/viceFx/"))
+        ]
+
+    base_flags = vfx_flag_lines("01_vicefx_fsr4_lite.txt")
+    assert "# @rmdir /data/viceFx/ps5-fg-upscaler-fsr4full" in base_flags
+    assert "# @rmdir /data/viceFx/ps5-fg-color-subtle" in base_flags
+    assert vfx_flag_lines("03_vicefx_leonida.txt") == base_flags, "Profile 03 ViceFX flags drifted from 01"
+    assert vfx_flag_lines("05_fsr4_g29_wheel.txt") == base_flags, "Profile 05 ViceFX flags drifted from 01"
+
     assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "@leonida")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "@no-auto-launch")
     assert_contains(os.path.join(profiles_dir, "05_fsr4_g29_wheel.txt"), "wheelpad.elf")

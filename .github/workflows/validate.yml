@@ -48,17 +48,76 @@ jobs:
           node --check webkit-installer/frontend/host/app.js
           node --check webkit-installer/frontend/launcher/app.js
 
-      - name: Check C syntax (vice_runner.c)
+      - name: Check C syntax (runner, fetcher, server, main)
         run: |
           STUBS="$(mktemp -d)"
           mkdir -p "$STUBS/sys" "$STUBS/ps5"
-          printf '#pragma once\ntypedef struct { char message[1024]; } notify_request_t;\n' > "$STUBS/installer_support.h"
-          printf '#pragma once\n' > "$STUBS/vicemachine_version.h"
+          cat > "$STUBS/installer_support.h" <<'EOF'
+          #pragma once
+          #include <stddef.h>
+          typedef struct { char message[1024]; } notify_request_t;
+          void installer_log(const char *fmt, ...);
+          void installer_notify(const char *fmt, ...);
+          void installer_log_wakeup(void);
+          size_t installer_wait_logs(size_t *pos, char *out, size_t max_len);
+          EOF
+          printf '#pragma once\n#define VMCH_FULL_VERSION "0.5.8"\n#define VMCH_BUILD_TIME "ci"\n' > "$STUBS/vicemachine_version.h"
           printf '#pragma once\n#include <stddef.h>\nint sysctl(const int *, unsigned int, void *, size_t *, const void *, size_t);\n' > "$STUBS/sys/sysctl.h"
-          printf '#pragma once\n#include <stdint.h>\nintptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym);\nuint32_t kernel_get_fw_version(void);\n' > "$STUBS/ps5/kernel.h"
-          cc -fsyntax-only -Os -Wall -Wextra -Werror \
-            -Iwebkit-installer/include -I"$STUBS" \
-            webkit-installer/src/vice_runner.c
+          cat > "$STUBS/ps5/kernel.h" <<'EOF'
+          #pragma once
+          #include <stdint.h>
+          intptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym);
+          int kernel_dynlib_handle(int pid, const char *name, uint32_t *handle);
+          intptr_t kernel_dynlib_resolve(int pid, uint32_t handle, const char *nid);
+          uint32_t kernel_get_fw_version(void);
+          EOF
+          cat > "$STUBS/microhttpd.h" <<'EOF'
+          #pragma once
+          #include <stddef.h>
+          struct MHD_Daemon; struct MHD_Connection; struct MHD_Response;
+          enum MHD_Result { MHD_NO = 0, MHD_YES = 1 };
+          enum MHD_ValueKind { MHD_HEADER_KIND = 1, MHD_GET_ARGUMENT_KIND = 2 };
+          enum MHD_ResponseMemoryMode { MHD_RESPMEM_PERSISTENT, MHD_RESPMEM_MUST_FREE, MHD_RESPMEM_MUST_COPY };
+          #define MHD_HTTP_OK 200
+          #define MHD_HTTP_BAD_REQUEST 400
+          #define MHD_HTTP_NOT_FOUND 404
+          #define MHD_HTTP_CONFLICT 409
+          #define MHD_HTTP_INTERNAL_SERVER_ERROR 500
+          #define MHD_HTTP_SERVICE_UNAVAILABLE 503
+          #define MHD_USE_INTERNAL_POLLING_THREAD 1
+          #define MHD_USE_DEBUG 2
+          #define MHD_OPTION_THREAD_POOL_SIZE 1
+          #define MHD_OPTION_END 0
+          struct MHD_Response *MHD_create_response_from_buffer(size_t, void *, enum MHD_ResponseMemoryMode);
+          int MHD_add_response_header(struct MHD_Response *, const char *, const char *);
+          enum MHD_Result MHD_queue_response(struct MHD_Connection *, unsigned int, struct MHD_Response *);
+          void MHD_destroy_response(struct MHD_Response *);
+          const char *MHD_lookup_connection_value(struct MHD_Connection *, enum MHD_ValueKind, const char *);
+          struct MHD_Daemon *MHD_start_daemon(unsigned int, unsigned short, void *, void *, void *, void *, ...);
+          void MHD_stop_daemon(struct MHD_Daemon *);
+          EOF
+          cat > "$STUBS/http_server.h" <<'EOF'
+          #pragma once
+          #include <stdatomic.h>
+          #include <microhttpd.h>
+          extern atomic_int http_keep_running, install_completed, webkit_data_cleared;
+          enum MHD_Result http_on_request(void *, struct MHD_Connection *, const char *, const char *, const char *, const char *, size_t *, void **);
+          EOF
+          cat > "$STUBS/file_registry.h" <<'EOF'
+          #pragma once
+          typedef struct { const char *path; const unsigned char *data; unsigned int size; unsigned int orig_size; unsigned char compressed; const char *content_type; } FileEntry;
+          const FileEntry *file_registry_find(const char *path);
+          EOF
+          printf '#pragma once\nint puff(unsigned char *, unsigned long *, const unsigned char *, unsigned long *);\n' > "$STUBS/inflate.h"
+          printf '#pragma once\nint installer_install_app_if_needed(void);\n' > "$STUBS/app_installer.h"
+          printf '#pragma once\nint installer_clear_webkit_data(void);\n' > "$STUBS/webkit_cleaner.h"
+          printf '#pragma once\n#include <stddef.h>\n#include <microhttpd.h>\nvoid simulate_on_clear_success(void);\nvoid simulate_corrupt_manifest(const char *, void **, size_t *, enum MHD_ResponseMemoryMode *);\n' > "$STUBS/simulate_corrupt.h"
+          printf '#pragma once\nvoid ps5_launch_browser(const char *url);\n' > "$STUBS/ps5_launcher.h"
+          for src in vice_runner.c payload_fetcher.c http_server.c main.c; do
+            cc -fsyntax-only -Os -Wall -Wextra -Werror -DSYS_thr_set_name=464 \
+              -Iwebkit-installer/include -Iwebkit-installer/src -I"$STUBS" \
+              "webkit-installer/src/$src"
+          done
           rm -rf "$STUBS"
 
       - name: Run WebKit isolation & vice-sync test suites

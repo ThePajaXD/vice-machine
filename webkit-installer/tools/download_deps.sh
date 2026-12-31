@@ -13,7 +13,7 @@ LITEJB_COMMIT="${LITEJB_COMMIT:-f52241b35181157247d9b2dd622ab75551dc56f9}"
 LOADER_DEST="$UPSTREAM_DIR/ps5-webkit-remote-loader"
 
 ELFLDR_REPO="itsPLK/ps5-elfldr"
-ELFLDR_TAG="${ELFLDR_TAG:-v0.28-8e1af35}"
+ELFLDR_TAG="${ELFLDR_TAG:-v0.28.1-8e1af35}"
 ELFLDR_DEST="$DEPS_DIR/elfldr.elf"
 
 # 1. Fetch pinned ps5-webkit-remote-loader + shared installer/common helpers

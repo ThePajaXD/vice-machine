@@ -6,6 +6,7 @@
  */
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,37 +30,57 @@ static inline int vmch_str_icontains(const char *haystack, const char *needle) {
     return 0;
 }
 
+/* Allocate and fetch KERN_PROC_ALL with ENOMEM retry so process churn never
+ * causes a false negative in Anti-Double-kstuff detection. Caller frees buffer. */
+static inline uint8_t *vmch_sysctl_proc_all(size_t *out_size) {
+    int mib[4] = {1, 14, 8, 0};
+    size_t buf_size = 0;
+    if (out_size) *out_size = 0;
+    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
+        return NULL;
+
+    buf_size += buf_size / 2 + 4096;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        uint8_t *buf = (uint8_t *)malloc(buf_size);
+        if (!buf)
+            return NULL;
+        size_t got = buf_size;
+        if (sysctl(mib, 4, buf, &got, NULL, 0) == 0) {
+            if (out_size) *out_size = got;
+            return buf;
+        }
+        int err = errno;
+        free(buf);
+        if (err != ENOMEM)
+            return NULL;
+        buf_size += buf_size / 2 + 8192;
+    }
+    return NULL;
+}
+
 static inline pid_t vmch_proc_find_exact(const char *name) {
     if (!name || !name[0])
         return -1;
-    int mib[4] = {1, 14, 8, 0};
     pid_t mypid = getpid();
     pid_t pid = -1;
     size_t buf_size = 0;
-
-    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
-        return -1;
-
-    buf_size += buf_size / 4;
-    uint8_t *buf = (uint8_t *)malloc(buf_size);
+    uint8_t *buf = vmch_sysctl_proc_all(&buf_size);
     if (!buf)
         return -1;
 
-    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
-        const uint8_t *end = buf + buf_size;
-        for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
-            int ki_structsize = *(const int *)ptr;
-            if (ki_structsize < 467 || ptr + ki_structsize > end)
-                break;
-            pid_t ki_pid = *(const pid_t *)(ptr + 72);
-            char tdname[24];
-            memcpy(tdname, ptr + 447, 19);
-            tdname[19] = '\0';
-            ptr += ki_structsize;
+    const uint8_t *end = buf + buf_size;
+    for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
+        int ki_structsize = *(const int *)ptr;
+        if (ki_structsize < 467 || ptr + ki_structsize > end)
+            break;
+        pid_t ki_pid = *(const pid_t *)(ptr + 72);
+        char tdname[24];
+        memcpy(tdname, ptr + 447, 19);
+        tdname[19] = '\0';
+        ptr += ki_structsize;
 
-            if (ki_pid != mypid && strcmp(name, tdname) == 0) {
-                pid = ki_pid;
-            }
+        if (ki_pid != mypid && strcmp(name, tdname) == 0) {
+            pid = ki_pid;
         }
     }
 
@@ -71,41 +92,33 @@ static inline int vmch_proc_find_any_substr(const char *const *needles, size_t c
                                             char *matched_out, size_t matched_len) {
     if (!needles || count == 0)
         return 0;
-    int mib[4] = {1, 14, 8, 0};
     pid_t mypid = getpid();
     size_t buf_size = 0;
-
-    if (sysctl(mib, 4, NULL, &buf_size, NULL, 0) != 0 || buf_size == 0)
-        return 0;
-
-    buf_size += buf_size / 4;
-    uint8_t *buf = (uint8_t *)malloc(buf_size);
+    uint8_t *buf = vmch_sysctl_proc_all(&buf_size);
     if (!buf)
         return 0;
 
     int found = 0;
-    if (sysctl(mib, 4, buf, &buf_size, NULL, 0) == 0) {
-        const uint8_t *end = buf + buf_size;
-        for (const uint8_t *ptr = buf; ptr + 4 <= end && !found;) {
-            int ki_structsize = *(const int *)ptr;
-            if (ki_structsize < 467 || ptr + ki_structsize > end)
-                break;
-            pid_t ki_pid = *(const pid_t *)(ptr + 72);
-            char tdname[24];
-            memcpy(tdname, ptr + 447, 19);
-            tdname[19] = '\0';
-            ptr += ki_structsize;
+    const uint8_t *end = buf + buf_size;
+    for (const uint8_t *ptr = buf; ptr + 4 <= end && !found;) {
+        int ki_structsize = *(const int *)ptr;
+        if (ki_structsize < 467 || ptr + ki_structsize > end)
+            break;
+        pid_t ki_pid = *(const pid_t *)(ptr + 72);
+        char tdname[24];
+        memcpy(tdname, ptr + 447, 19);
+        tdname[19] = '\0';
+        ptr += ki_structsize;
 
-            if (ki_pid == mypid)
-                continue;
-            for (size_t i = 0; i < count; i++) {
-                if (vmch_str_icontains(tdname, needles[i])) {
-                    if (matched_out && matched_len > 0) {
-                        snprintf(matched_out, matched_len, "%s", tdname);
-                    }
-                    found = 1;
-                    break;
+        if (ki_pid == mypid)
+            continue;
+        for (size_t i = 0; i < count; i++) {
+            if (vmch_str_icontains(tdname, needles[i])) {
+                if (matched_out && matched_len > 0) {
+                    snprintf(matched_out, matched_len, "%s", tdname);
                 }
+                found = 1;
+                break;
             }
         }
     }

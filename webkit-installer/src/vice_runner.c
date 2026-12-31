@@ -774,7 +774,7 @@ static int tcp_port_open(uint16_t port) {
  * rely on transient filesystem markers). */
 static int has_active_session_process(char *matched_out, size_t matched_len) {
     static const char *const session_procs[] = {
-        "ftpsrv", "kstuff", "onionhen", "pldmgr", "ps5debug", "vicetuner", "vicefx"
+        "ftpsrv", "kstuff", "onionhen", "pldmgr", "ps5debug", "vicetuner", "vicefx", "wheelpad"
     };
     return vmch_proc_find_any_substr(
         session_procs, sizeof(session_procs) / sizeof(session_procs[0]),
@@ -956,23 +956,34 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
     }
 }
 
-static int extract_json_string(const char *json, const char *key, char *out, size_t out_len) {
+/* Locate a JSON key token `"key"` followed by optional whitespace and `:`,
+ * ignoring matches that occur inside string values. */
+static const char *find_json_value(const char *json, const char *key) {
     char pattern[96];
-    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
-    const char *p = strstr(json, pattern);
-    if (!p)
-        return 0;
-    p = strchr(p + strlen(pattern), ':');
-    if (!p)
-        return 0;
-    p++;
-    while (*p && isspace((unsigned char)*p))
-        p++;
-    if (*p != '"')
+    size_t pat_len = (size_t)snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    const char *p = json;
+    while (p && (p = strstr(p, pattern)) != NULL) {
+        const char *q = p + pat_len;
+        while (*q && isspace((unsigned char)*q)) q++;
+        if (*q == ':') {
+            q++;
+            while (*q && isspace((unsigned char)*q)) q++;
+            return q;
+        }
+        p += pat_len;
+    }
+    return NULL;
+}
+
+static int extract_json_string(const char *json, const char *key, char *out, size_t out_len) {
+    const char *p = find_json_value(json, key);
+    if (!p || *p != '"')
         return 0;
     p++;
     size_t i = 0;
     while (*p && *p != '"' && i + 1 < out_len) {
+        if (*p == '\\' && p[1])
+            p++;
         out[i++] = *p++;
     }
     out[i] = '\0';
@@ -980,34 +991,18 @@ static int extract_json_string(const char *json, const char *key, char *out, siz
 }
 
 static int extract_json_int(const char *json, const char *key, int fallback) {
-    char pattern[96];
-    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
-    const char *p = strstr(json, pattern);
-    if (!p)
+    const char *p = find_json_value(json, key);
+    if (!p || (!isdigit((unsigned char)*p) && *p != '-'))
         return fallback;
-    p = strchr(p + strlen(pattern), ':');
-    if (!p)
-        return fallback;
-    p++;
-    while (*p && isspace((unsigned char)*p))
-        p++;
-    if (!isdigit((unsigned char)*p))
-        return fallback;
-    return atoi(p);
+    char *end = NULL;
+    long v = strtol(p, &end, 10);
+    return (end && end != p) ? (int)v : fallback;
 }
 
 static int extract_json_bool(const char *json, const char *key, int fallback) {
-    char pattern[96];
-    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
-    const char *p = strstr(json, pattern);
+    const char *p = find_json_value(json, key);
     if (!p)
         return fallback;
-    p = strchr(p + strlen(pattern), ':');
-    if (!p)
-        return fallback;
-    p++;
-    while (*p && isspace((unsigned char)*p))
-        p++;
     if (strncmp(p, "true", 4) == 0)
         return 1;
     if (strncmp(p, "false", 5) == 0)
@@ -1700,9 +1695,9 @@ int main(void) {
             int want_fsr4 = dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4") ||
                             dir_exists_path("/data/viceFx/ps5-fg-upscaler-fsr4full");
             int fsr4_ok = (!want_fsr4 || strncmp(ups, "fsr4", 4) == 0);
-            int fresh_for_session = (session_floor > 0)
+            int fresh_for_session = (session_floor > 0 && vfx_mtime > 0)
                                         ? (vfx_mtime >= session_floor)
-                                        : (now_s <= 0 || (now_s - vfx_mtime) <= 30);
+                                        : (vfx_mtime > 0 && (now_s <= 0 || (now_s - vfx_mtime) <= 120));
             int status_live = have_st && has_vfx_v1_token(st_buf) &&
                               (base_val > 0) && fsr4_ok && fresh_for_session;
             if (!status_live) {
@@ -1909,6 +1904,22 @@ int main(void) {
                 last_step_skipped = 1;
                 continue;
             }
+            /* Legacy LeonidaLoader*.elf uses ps5debug-NG (:744); GoodLoader attaches natively. */
+            if (!str_istarts_with(resolved_elf, "goodloader") && !tcp_port_open(VMCH_PS5DEBUG_PORT)) {
+                char dbg_path[448];
+                char dbg_name[128];
+                int dbg_from_pldmgr = 0;
+                if (resolve_payload_path("ps5debug-NG.elf", dbg_path, sizeof(dbg_path),
+                                         dbg_name, sizeof(dbg_name), &dbg_from_pldmgr)) {
+                    size_t dbg_sent = 0;
+                    int dbg_err = 0;
+                    int dbg_rc = send_elf_file(dbg_path, 2, &dbg_sent, &dbg_err);
+                    run_log("directive @leonida auto-ps5debug elf=%s pldmgr=%d rc=%d bytes=%zu errno=%d",
+                            dbg_name, dbg_from_pldmgr, dbg_rc, dbg_sent, dbg_err);
+                    if (dbg_rc == 0)
+                        usleep(1000000);
+                }
+            }
             req_name = resolved_elf;
             target_elf = resolved_elf;
         } else if (parse_if_fw_directive(line, fw_dec, &cond_match, cond_elf, sizeof(cond_elf))) {
@@ -2064,6 +2075,16 @@ int main(void) {
             vmch_notify("Vice Machine: %d OK, %d omitidos/error (ver last_run.log)", ok_count, fail_count);
         }
 
+        if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C &&
+            !has_vicefx && !launched_early && !fan_watchdog_started) {
+            int prev_c = -1, ver_c = -1;
+            int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
+            run_log("fan_target pre-launch target=%dC prev=%dC verified=%dC rc=%d watchdog=1",
+                    fan_target_c, prev_c, ver_c, frc);
+            start_fan_watchdog(fan_target_c);
+            fan_watchdog_started = 1;
+        }
+
         if (!launched_early && !no_auto_launch && launch_title[0]) {
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
@@ -2074,12 +2095,7 @@ int main(void) {
             int prev_c = -1, ver_c = -1;
             int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
             run_log("fan_target post target=%dC prev=%dC verified=%dC rc=%d watchdog=%d",
-                    fan_target_c, prev_c, ver_c, frc, has_vicefx ? 0 : 1);
-            if (!has_vicefx && !fan_watchdog_started) {
-                run_log_close();
-                start_fan_watchdog(fan_target_c);
-                fan_watchdog_started = 1;
-            }
+                    fan_target_c, prev_c, ver_c, frc, fan_watchdog_started);
         }
     }
 

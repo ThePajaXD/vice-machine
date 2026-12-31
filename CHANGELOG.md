@@ -2,6 +2,13 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.5.8] — 2026-12-31
+### Security, Stability & Ecosystem Hardening
+- **Cryptographic SHA-256 verification in `payload_fetcher.c`:** Clean-room streaming FIPS 180-4 SHA-256 checks every on-console HTTPS download against pinned digests in `payload_sources.json` (`schema v2`); relaxed-CA retry is strictly gated on a valid pinned SHA-256, and `stem_matches_local()` now resolves `wheelpad*.elf` and generic stems in `/data/pldmgr/payloads/`.
+- **Anti-Double-kstuff & Runner Hardening (`vmch_proc.h`, `vice_runner.c`):** Added `ENOMEM` retry loop on `KERN_PROC_ALL` sysctl, added `wheelpad` to warm-session process checks, ported pre-launch `70 °C` fan watchdog for non-ViceFX profiles and `GoodLoader`-aware auto-`ps5debug-NG` on `# @leonida`, hardened JSON parsing, and relaxed `ACTION:LEONIDA` live-status idle window (`120 s`).
+- **WebKit & Profile Parity:** Paused launcher countdown & DualSense polling on `pagehide`/`visibilitychange`; enforced identical ViceFX Lite `@mkdir`/`@rmdir` sets across profiles `01`, `03`, `05` (adding `@rmdir ps5-fg-upscaler-fsr4full` & `ps5-fg-color-subtle`) and exact `payload_sources.json` ↔ `payload_fetcher.c` parity in `test_build.py`.
+- **Upstream Bumps & Diagnostics:** Updated `kstuff-ng` (`v1.05 -> v1.06`, key-cleanup & Rest Mode fixes), `ps5-elfldr` (`v0.28 -> v0.28.1-8e1af35`), and `ps5-g29-ffb` (`v0.4.0 -> v0.4.1`), expanded `vice-sync --doctor` (`safe_mode=0` G29 alert, `lfc-even`, `last_action.log`, conflicting ViceFX flags, stock `ps5-vicefx` DM notice), and expanded CI C syntax checks to cover `vice_runner.c`, `payload_fetcher.c`, `http_server.c`, and `main.c`.
+
 ## [0.4.3] — 2026-12-27
 ### Fixes
 - **Dual-signal `@wait-vicefx` & `ACTION:LEONIDA` readiness (`vice_runner.c`):** Detects ViceFX module completion via either fresh `/data/viceFx/ps5-fg-status.txt` (world active) OR fresh `/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt` (`module_start` finished claiming `0x8f6b000` even while GTA VI is still on the title/menu screen or after a retry launch), eliminating false 180 s timeouts that skipped `ps5debug-NG.elf` and `# @leonida`.

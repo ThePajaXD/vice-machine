@@ -925,9 +925,14 @@ def fetch_ps5_status(client) -> dict:
         ("ps5-fg-gens2", "FrameGen x3 (gens2) active"),
         ("ps5-fg-menukey-l3r3", "L3+R3 menu key conflicts with GTA VI Focus"),
         ("ps5-fg-menukey-l3r3-hold", "L3+R3 hold menu key conflicts with GTA VI Focus"),
+        ("ps5-fg-upscaler-fsr4full", "upscaler-fsr4full active (higher Direct Memory usage vs FSR4 Lite)"),
     ):
         if bad in flags:
             warnings.append(reason)
+    if "ps5-fg-gens0" in flags and ("ps5-fg-gens1" in flags or "ps5-fg-gens2" in flags):
+        warnings.append("Conflicting ViceFX FrameGen flags (gens0 + gens1/gens2)")
+    if "ps5-fg-menukey-hold" in flags and ("ps5-fg-menukey-l3r3" in flags or "ps5-fg-menukey-l3r3-hold" in flags):
+        warnings.append("Conflicting ViceFX menukey flags (menukey-hold + l3r3)")
     status["vicefx_warnings"] = warnings
 
     vfx_raw = client.read_file("/data/viceFx/ps5-fg-status.txt")
@@ -1144,6 +1149,8 @@ def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) 
             )
     if "lfc-native" in vrr_flags:
         warnings.append("VRR lfc-native is enabled (causes brightness pulsing <48Hz on FW 13.60)")
+    if "lfc-takeover" in vrr_flags and "lfc-even" not in vrr_flags:
+        warnings.append("VRR lfc-takeover active without lfc-even flag (optional even-cadence pacing)")
     checks["vrr"] = {
         "version": vrr.get("version"),
         "flags": vrr_flags,
@@ -1155,11 +1162,31 @@ def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) 
         "live": st.get("vicefx_live"),
     }
 
+    # 4b. Warm-boot action log summary & G29 FFB safe_mode audit
+    act_raw = client.read_file(f"{REMOTE_BASE}/last_action.log")
+    if act_raw:
+        act_lines = [ln.strip() for ln in act_raw.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+        checks["last_action"] = act_lines[-1] if act_lines else None
+    else:
+        checks["last_action"] = None
+
+    ffb_raw = client.read_file("/data/wheelprobe/ffb.conf")
+    if ffb_raw:
+        ffb_text = ffb_raw.decode("utf-8", errors="replace")
+        sm = re.search(r"^\s*safe_mode\s*=\s*(\d+)", ffb_text, re.MULTILINE)
+        safe_mode_val = int(sm.group(1)) if sm else None
+        checks["g29_ffb"] = {"present": True, "safe_mode": safe_mode_val}
+        if safe_mode_val == 0:
+            warnings.append("G29 /data/wheelprobe/ffb.conf has safe_mode=0 (recommended safe_mode=1 for 24V 3A PSU)")
+    else:
+        checks["g29_ffb"] = {"present": False, "safe_mode": None}
+
     # 5. Optional remote payload SHA-256 verification (when --manifest or --verify-upload is set)
     if manifest_path is not None or verify_hashes:
         expected = load_manifest(manifest_path) if manifest_path else {}
         hashed = {}
         targets = sorted(expected.keys()) if expected else sorted(p for p in remote_payloads if p.endswith(".elf"))
+        stock_vfx_sha = "cf5eff9bae0304ed0cdcc5754f220e74360007a3027e7c26048a41e4bbafe461"
         for name in targets:
             data = client.read_file(f"{REMOTE_BASE}/payloads/{name}")
             if data is None:
@@ -1172,6 +1199,8 @@ def run_doctor(client, manifest_path: Path = None, verify_hashes: bool = False) 
                 continue
             digest = sha256_bytes(data)
             hashed[name] = digest
+            if name == "ps5-vicefx.elf" and digest == stock_vfx_sha:
+                warnings.append("ps5-vicefx.elf is stock v1.1.2 (286 MiB FSR4 reserve; no4k+nofull patch frees +148 MiB DM, Issue #55)")
             if name in expected and digest != expected[name]:
                 errors.append(f"SHA-256 mismatch on PS5 for {name}: {digest[:12]} != {expected[name][:12]}")
         checks["payload_hashes"] = hashed

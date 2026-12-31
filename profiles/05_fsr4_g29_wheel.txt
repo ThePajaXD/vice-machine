@@ -1,5 +1,5 @@
 # Vice Machine (VMCH00001) — Profile 05: Conduccion / Driving (FSR4 Lite + G29 FFB Cockpit)
-# Verified 1080p->1440p FSR4 Lite (120Hz, sin FG, Anti-Lag v3) + VRR + ps5-g29-ffb v0.4.0:
+# Verified 1080p->1440p FSR4 Lite (120Hz, sin FG, Anti-Lag v3) + VRR + ps5-g29-ffb v0.4.1:
 # - Native Logitech G29 Force Feedback (100Hz, tanh soft-knee, 24V 3A safe_mode=1)
 # - 100% read-only GTA VI 6-DOF telemetry & 24-class auto vehicle/pedal profiles
 # - DualSense priority on foot (foot_yield=1) & Clutch-as-Handbrake R1 (clutch_handbrake=1)
@@ -16,8 +16,10 @@
 # @rmdir /data/viceFx/ps5-fg-patch-seriess-low
 # @rmdir /data/viceFx/ps5-fg-rcas-med
 # @rmdir /data/viceFx/ps5-fg-rcas-high
+# @rmdir /data/viceFx/ps5-fg-color-subtle
 # @rmdir /data/viceFx/ps5-fg-color-vivid
 # @rmdir /data/viceFx/ps5-fg-color-cinema
+# @rmdir /data/viceFx/ps5-fg-upscaler-fsr4full
 # @mkdir /data/viceFx/ps5-fg-gens0
 # @mkdir /data/viceFx/ps5-fg-menukey-hold
 # @mkdir /data/viceFx/ps5-fg-patch-120hz
