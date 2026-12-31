@@ -63,6 +63,7 @@ static const PayloadSource k_default_sources[] = {
     { "ps5debug-NG.elf", "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/ps5debug-NG_1.3.5.elf" },
     { "pldmgr.elf",      "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/pldmgr_v0.6.7.elf" },
     { "vicetuner.elf",   "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf" },
+    { "wheelpad.elf",    "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.0/wheelpad-ffb.elf" },
 };
 
 static int str_ieq_local(const char *a, const char *b) {

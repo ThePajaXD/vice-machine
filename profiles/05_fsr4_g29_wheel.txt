@@ -1,0 +1,61 @@
+# Vice Machine (VMCH00001) — Profile 05: Conduccion / Driving (FSR4 Lite + G29 FFB Cockpit)
+# Verified 1080p->1440p FSR4 Lite (120Hz, sin FG, Anti-Lag v3) + VRR + ps5-g29-ffb v0.4.0:
+# - Native Logitech G29 Force Feedback (100Hz, tanh soft-knee, 24V 3A safe_mode=1)
+# - 100% read-only GTA VI 6-DOF telemetry & 24-class auto vehicle/pedal profiles
+# - DualSense priority on foot (foot_yield=1) & Clutch-as-Handbrake R1 (clutch_handbrake=1)
+# - Live Web Tuning & Telemetry Cockpit on http://<PS5-IP>:26452
+# @rmdir /data/viceFx/ps5-fg-gens1
+# @rmdir /data/viceFx/ps5-fg-gens2
+# @rmdir /data/viceFx/ps5-fg-menukey-l3r3
+# @rmdir /data/viceFx/ps5-fg-menukey-l3r3-hold
+# @rmdir /data/viceFx/ps5-fg-codemem-on
+# @rmdir /data/viceFx/ps5-fg-tclight
+# @rmdir /data/viceFx/ps5-fg-fsr3
+# @rmdir /data/viceFx/ps5-fg-huddetect
+# @rmdir /data/viceFx/ps5-fg-patch-seriess
+# @rmdir /data/viceFx/ps5-fg-patch-seriess-low
+# @rmdir /data/viceFx/ps5-fg-rcas-med
+# @rmdir /data/viceFx/ps5-fg-rcas-high
+# @rmdir /data/viceFx/ps5-fg-color-vivid
+# @rmdir /data/viceFx/ps5-fg-color-cinema
+# @mkdir /data/viceFx/ps5-fg-gens0
+# @mkdir /data/viceFx/ps5-fg-menukey-hold
+# @mkdir /data/viceFx/ps5-fg-patch-120hz
+# @mkdir /data/viceFx/ps5-fg-patch-fps-full
+# @mkdir /data/viceFx/ps5-fg-upscaler-taa
+# @mkdir /data/viceFx/ps5-fg-upscaler-fsr4
+# @mkdir /data/viceFx/ps5-fg-fsr4-skip-taa
+# @mkdir /data/viceFx/ps5-fg-nouimask
+# @mkdir /data/viceFx/ps5-fg-f4t-off
+# @mkdir /data/viceFx/ps5-fsr4-nots
+# @mkdir /data/viceFx/ps5-fg-norstat
+# @mkdir /data/viceFx/ps5-fg-f5-nodyn
+# @mkdir /data/viceFx/ps5-fg-profile-1080
+# @mkdir /data/viceFx/ps5-fg-render-1080
+# @mkdir /data/viceFx/ps5-fg-upscale-keep
+# @mkdir /data/viceFx/ps5-fg-lodbias-auto
+# @mkdir /data/viceFx/ps5-fg-rcas-low
+# @mkdir /data/viceFx/ps5-fg-patch-gamegfx
+# @mkdir /data/viceFx/ps5-fg-menu-gamegfx
+# @mkdir /data/viceFx/ps5-fg-antilag
+# @mkdir /data/viceFx/ps5-fg-patch-qualitylock
+# @mkdir /data/viceFx/ps5-fg-patch-weather-story
+# @mkdir /data/viceFx/ps5-fg-patch-noblur
+# @mkdir /data/viceFx/ps5-fg-nodbgwait
+# @mkdir /data/viceFx/ps5-fg-fan-70
+ftpsrv.elf
+!5000
+kstuff.elf
+!7000
+OnionHEN.elf
+!3000
+vrr-on.elf
+!1000
+ps5-vicefx.elf
+!1000
+pldmgr.elf
+!1000
+wheelpad.elf
+# @launch-now PPSA38500
+# @wait-vicefx 180
+ps5debug-NG.elf

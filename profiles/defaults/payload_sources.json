@@ -41,6 +41,11 @@
       "name": "vicetuner.elf",
       "critical": false,
       "url": "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf"
+    },
+    {
+      "name": "wheelpad.elf",
+      "critical": false,
+      "url": "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.0/wheelpad-ffb.elf"
     }
   ]
 }

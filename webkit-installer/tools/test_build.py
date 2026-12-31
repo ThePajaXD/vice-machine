@@ -124,6 +124,7 @@ def main():
     assert_not_contains(os.path.join(ROOT, "payloads/autoloader.js"), "/data/ps5_autoloader")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "05_fsr4_g29_wheel.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "@leonida")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "profile-tile")
     assert_not_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "/brand-icon.png")
@@ -152,6 +153,7 @@ def main():
         "02_vicetuner_40fps.txt",
         "03_vicefx_leonida.txt",
         "04_orbis_clean.txt",
+        "05_fsr4_g29_wheel.txt",
     ):
         ppath = os.path.join(profiles_dir, pname)
         assert_contains(ppath, "!5000")
@@ -161,6 +163,7 @@ def main():
         assert_contains(ppath, "pldmgr.elf")
     assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "@leonida")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "@no-auto-launch")
+    assert_contains(os.path.join(profiles_dir, "05_fsr4_g29_wheel.txt"), "wheelpad.elf")
 
     # 5. Verify staged AppCache manifest if registry was built
     manifest = os.path.join(ROOT, "frontend", "dist", "cache.appcache")

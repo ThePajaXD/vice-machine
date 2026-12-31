@@ -65,6 +65,17 @@
         ['rect', { x: '4', y: '13.5', width: '6.5', height: '6.5', rx: '1.5' }],
         ['rect', { x: '13.5', y: '13.5', width: '6.5', height: '6.5', rx: '1.5' }]
       ]
+    },
+    {
+      id: '05_fsr4_g29_wheel.txt',
+      name: 'Conducción',
+      tag: 'G29 · FFB',
+      desc: 'FSR4 Lite + G29 FFB 100Hz (24 clases GTA VI, embrague R1, cockpit :26452) → GTA VI',
+      icon: [
+        ['circle', { cx: '12', cy: '12', r: '9' }],
+        ['circle', { cx: '12', cy: '12', r: '2.2' }],
+        ['path', { d: 'M3.5 11.5h6.3M14.2 11.5h6.3M12 14.2V21' }]
+      ]
     }
   ];
 

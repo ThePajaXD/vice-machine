@@ -187,6 +187,8 @@ static void bootstrap_vice_machine_data_dir(void) {
                               VMCH_DATA_DIR "/profiles/03_vicefx_leonida.txt");
     bootstrap_file_if_missing("/bootstrap/04_orbis_clean.txt",
                               VMCH_DATA_DIR "/profiles/04_orbis_clean.txt");
+    bootstrap_file_if_missing("/bootstrap/05_fsr4_g29_wheel.txt",
+                              VMCH_DATA_DIR "/profiles/05_fsr4_g29_wheel.txt");
     bootstrap_file_if_missing("/bootstrap/ps5-fg-game-graphics.txt",
                               "/data/viceFx/ps5-fg-game-graphics.txt");
     touch_flag_if_clean("/data/ps5-vrr-unlock/lfc-takeover",

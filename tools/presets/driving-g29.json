@@ -1,0 +1,53 @@
+{
+  "name": "driving-g29",
+  "description": "Modo Conduccion Vice Machine — FSR4 Lite (1080p->1440p 120Hz VRR) + Logitech G29 Native FFB v0.4.0 (24 clases GTA VI, 24V 3A safe_mode, embrague R1, cockpit :26452)",
+  "default_profile": "05_fsr4_g29_wheel.txt",
+  "text_files": {
+    "/data/viceFx/ps5-fg-game-graphics.txt": "# ViceFX Game graphics — Fase 2 Quirurgica 1080p->1440p (45-50 FPS)\nbvh_quality = low\nshadow_grass_shadows = low\nshadow_alpha_shadow_quality = low\nlocal_shadow_quality = medium\ntessellation = medium\nhair_simulation_quality = medium\nssro_sample_count = 1\n",
+    "/data/wheelprobe/wheelpad.conf": "preset = auto\nsend_hz = 250\n",
+    "/data/wheelprobe/ffb.conf": "spring = 42\ndamper = 20\ngain = 52\nroad = 50\nsafe_mode = 1\neffects = 1\nauto_vehicle = 1\nrange = 0\nleds = 1\ninvert_ffb = 0\nfoot_yield = 1\nclutch_handbrake = 1\n"
+  },
+  "dirs": [
+    "/data/viceFx/ps5-fg-gens0",
+    "/data/viceFx/ps5-fg-menukey-hold",
+    "/data/viceFx/ps5-fg-patch-120hz",
+    "/data/viceFx/ps5-fg-patch-fps-full",
+    "/data/viceFx/ps5-fg-f5-nodyn",
+    "/data/viceFx/ps5-fg-upscaler-taa",
+    "/data/viceFx/ps5-fg-upscaler-fsr4",
+    "/data/viceFx/ps5-fg-fsr4-skip-taa",
+    "/data/viceFx/ps5-fg-nouimask",
+    "/data/viceFx/ps5-fg-f4t-off",
+    "/data/viceFx/ps5-fsr4-nots",
+    "/data/viceFx/ps5-fg-norstat",
+    "/data/viceFx/ps5-fg-profile-1080",
+    "/data/viceFx/ps5-fg-render-1080",
+    "/data/viceFx/ps5-fg-upscale-keep",
+    "/data/viceFx/ps5-fg-lodbias-auto",
+    "/data/viceFx/ps5-fg-rcas-low",
+    "/data/viceFx/ps5-fg-patch-gamegfx",
+    "/data/viceFx/ps5-fg-menu-gamegfx",
+    "/data/viceFx/ps5-fg-antilag",
+    "/data/viceFx/ps5-fg-patch-qualitylock",
+    "/data/viceFx/ps5-fg-patch-weather-story",
+    "/data/viceFx/ps5-fg-patch-noblur",
+    "/data/viceFx/ps5-fg-nodbgwait"
+  ],
+  "remove_dirs": [
+    "/data/viceFx/ps5-fg-gens1",
+    "/data/viceFx/ps5-fg-gens2",
+    "/data/viceFx/ps5-fg-menukey-l3r3",
+    "/data/viceFx/ps5-fg-menukey-l3r3-hold",
+    "/data/viceFx/ps5-fg-codemem-on",
+    "/data/viceFx/ps5-fg-tclight",
+    "/data/viceFx/ps5-fg-fsr3",
+    "/data/viceFx/ps5-fg-huddetect",
+    "/data/viceFx/ps5-fg-patch-seriess",
+    "/data/viceFx/ps5-fg-patch-seriess-low",
+    "/data/viceFx/ps5-fg-rcas-med",
+    "/data/viceFx/ps5-fg-rcas-high",
+    "/data/viceFx/ps5-fg-color-subtle",
+    "/data/viceFx/ps5-fg-color-vivid",
+    "/data/viceFx/ps5-fg-color-cinema"
+  ]
+}
