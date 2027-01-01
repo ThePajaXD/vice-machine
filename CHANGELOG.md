@@ -2,6 +2,10 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.3] — 2027-01-01
+### Hotfix: Native XML Patcher `eboot.bin` Readiness Detection
+- **Double-Fill `.text` Sentinel Check (`vice_runner.c`):** Fixed `xml_patch` timeout on real PS5 hardware where `0x400000` maps executable `.text` code rather than `\x7fELF`; replaced with double-fill (`0x5A`/`0xA5`) `mdbg_copyout` verification (also safely rejecting FW `>=14.00` locked execute-only pages) and widened `sceKernelGetAppInfo` buffer to `0x100` bytes. Covered by ASan + UBSan unit tests.
+
 ## [0.6.2] — 2027-01-01
 ### Integrated Experimental QSSR Profile (`06_qssr_experimental.txt`)
 - **6th Minimalist Profile Tile (`QSSR · Exp · Base`):** Added `06_qssr_experimental.txt` directly to the WebKit launcher UI (`app.js`, 6-column monochrome `style.css`), zero-PC bootstrap (`http_server.c`, `Makefile`, `/data/VI-QSSR/settings.txt`), and pinned SHA-256 HTTPS payload sync (`VI.QSSR.elf` `b12`, `payload_sources.json` + `payload_fetcher.c`).

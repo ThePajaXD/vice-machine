@@ -100,14 +100,7 @@ typedef struct {
     uint32_t user_id;
 } SceShellUIUtilLaunchByUriParam;
 
-typedef struct {
-    uint32_t app_id;
-    uint64_t unknown1;
-    char title_id[14];
-    char unknown2[0x3c];
-} vmch_app_info_t;
-
-extern int sceKernelGetAppInfo(pid_t pid, vmch_app_info_t *info);
+extern int sceKernelGetAppInfo(pid_t pid, void *info);
 extern int sceKernelSendNotificationRequest(int device, notify_request_t *request,
                                             size_t size, int unused);
 extern int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
@@ -1544,6 +1537,9 @@ static char *read_text_file_alloc(const char *path, size_t max_bytes) {
 static pid_t find_game_pid_by_title(const char *title_id) {
     if (!title_id || !title_id[0])
         return -1;
+    size_t tlen = strlen(title_id);
+    if (tlen < 4 || tlen > 16)
+        return -1;
     pid_t mypid = getpid();
     size_t buf_size = 0;
     uint8_t *buf = vmch_sysctl_proc_all(&buf_size);
@@ -1563,18 +1559,43 @@ static pid_t find_game_pid_by_title(const char *title_id) {
 
         if (ki_pid <= 1 || ki_pid == mypid)
             continue;
-        vmch_app_info_t info;
-        memset(&info, 0, sizeof(info));
-        if (sceKernelGetAppInfo(ki_pid, &info) != 0)
+        uint8_t info[0x100];
+        memset(info, 0, sizeof(info));
+        if (sceKernelGetAppInfo(ki_pid, info) != 0)
             continue;
-        info.title_id[sizeof(info.title_id) - 1] = '\0';
-        if (strcmp(info.title_id, title_id) == 0) {
-            found = ki_pid;
-            break;
+        for (size_t i = 0; i + tlen <= sizeof(info); i++) {
+            if (memcmp(info + i, title_id, tlen) == 0 &&
+                (i + tlen == sizeof(info) || !isalnum((unsigned char)info[i + tlen]))) {
+                found = ki_pid;
+                break;
+            }
         }
+        if (found > 1)
+            break;
     }
     free(buf);
     return found;
+}
+
+/* Verify eboot.bin .text at 0x400000 is mapped and readable via mdbg_copyout
+ * using double-fill sentinels (0x5A / 0xA5): on PS5, 0x400000 holds executable
+ * machine code (not the ELF header), and FW >=14.00 execute-only pages leave
+ * the output buffer untouched while returning 0. */
+static int is_eboot_text_ready(pid_t pid) {
+    uint8_t b1[16], b2[16];
+    memset(b1, 0x5a, sizeof(b1));
+    memset(b2, 0xa5, sizeof(b2));
+    if (mdbg_copyout(pid, (intptr_t)VMCH_XML_MIN_ADDR, b1, sizeof(b1)) != 0 ||
+        mdbg_copyout(pid, (intptr_t)VMCH_XML_MIN_ADDR, b2, sizeof(b2)) != 0) {
+        return 0;
+    }
+    if (memcmp(b1, b2, sizeof(b1)) != 0)
+        return 0;
+    for (size_t i = 0; i < sizeof(b1); i++) {
+        if (b1[i] != 0)
+            return 1;
+    }
+    return 0;
 }
 
 static void read_app_content_version(const char *title_id, char *out, size_t out_len) {
@@ -1678,13 +1699,9 @@ static void apply_native_xml_patches_if_needed(const char *title_id) {
     uint64_t deadline = t0 + 12000ULL;
     while (mono_ms() < deadline) {
         pid_t cand = find_game_pid_by_title(title_id);
-        if (cand > 1) {
-            uint8_t elf_hdr[4] = {0};
-            if (mdbg_copyout(cand, (intptr_t)VMCH_XML_MIN_ADDR, elf_hdr, sizeof(elf_hdr)) == 0 &&
-                elf_hdr[0] == 0x7f && elf_hdr[1] == 'E' && elf_hdr[2] == 'L' && elf_hdr[3] == 'F') {
-                game_pid = cand;
-                break;
-            }
+        if (cand > 1 && is_eboot_text_ready(cand)) {
+            game_pid = cand;
+            break;
         }
         usleep(40000);
     }

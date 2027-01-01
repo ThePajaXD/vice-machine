@@ -159,9 +159,24 @@ uint32_t kernel_get_fw_version(void) { return 0x13600007u; }
 uint64_t kernel_get_ucred_authid(pid_t pid) { (void)pid; return 0; }
 int32_t kernel_set_ucred_authid(pid_t pid, uint64_t authid) { (void)pid; (void)authid; return 0; }
 int32_t kernel_set_ucred_caps(pid_t pid, const uint8_t caps[16]) { (void)pid; (void)caps; return 0; }
-int mdbg_copyout(pid_t pid, intptr_t addr, void *buf, size_t len) { (void)pid; (void)addr; (void)buf; (void)len; return -1; }
+static int g_mdbg_mode = 0; /* 0=fail, 1=locked(noop), 2=zeros, 3=code */
+int mdbg_copyout(pid_t pid, intptr_t addr, void *buf, size_t len) {
+    (void)pid; (void)addr;
+    if (g_mdbg_mode == 0) return -1;
+    if (g_mdbg_mode == 1) return 0; /* simulate FW >=14.00 locked execute-only noop */
+    if (g_mdbg_mode == 2) { memset(buf, 0, len); return 0; }
+    static const uint8_t code[16] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+    memcpy(buf, code, len < sizeof(code) ? len : sizeof(code));
+    return 0;
+}
 int mdbg_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len) { (void)pid; (void)buf; (void)addr; (void)len; return -1; }
-int sceKernelGetAppInfo(pid_t pid, vmch_app_info_t *info) { (void)pid; (void)info; return -1; }
+int sceKernelGetAppInfo(pid_t pid, void *info) {
+    if (pid == 4242 && info) {
+        memcpy((uint8_t *)info + 12, "PPSA38500", 9);
+        return 0;
+    }
+    return -1;
+}
 static int g_notify_calls = 0;
 int sceKernelSendNotificationRequest(int a, notify_request_t *b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; g_notify_calls++; return 0; }
 int sceKernelLoadStartModule(const char *a, size_t b, const void *c, uint32_t d, const void *e, int *f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return -1; }
@@ -300,6 +315,14 @@ int main(void) {
     vmch_notify("normal info");
     assert(g_notify_calls == 2);
 
+    /* 8. eboot.bin .text double-fill sentinel & TitleID process lookup */
+    assert(find_game_pid_by_title("PPSA38500") == 4242);
+    assert(find_game_pid_by_title("PPSA99999") == -1);
+    g_mdbg_mode = 0; assert(!is_eboot_text_ready(4242));
+    g_mdbg_mode = 1; assert(!is_eboot_text_ready(4242));
+    g_mdbg_mode = 2; assert(!is_eboot_text_ready(4242));
+    g_mdbg_mode = 3; assert(is_eboot_text_ready(4242));
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -317,7 +340,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.2"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.3"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(
