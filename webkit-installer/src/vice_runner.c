@@ -370,11 +370,13 @@ static void on_fan_term(int sig) {
     g_fan_stop = 1;
 }
 
-/* Only SHUTDOWN_ON_GOING (100) and explicit TURN_OFF (0x100) / REBOOT (0x200)
+/* Only SHUTDOWN_ON_GOING (100 in low 32 bits of SceSystemStateMgrInfo, e.g.
+ * 0x100000064 on FW 13.60) and explicit TURN_OFF (0x100) / REBOOT (0x200)
  * identify full power-off or reboot. Excludes Rest Mode (0x400 / 300 / 500) and
  * ShellUI's generic 0x200000 bit (also set on Rest Mode entry). */
 static int is_full_shutdown_requested(uint64_t state, uint64_t status) {
-    return state == VMCH_SYS_STATE_SHUTDOWN_ON_GOING ||
+    uint32_t low_state = (uint32_t)(state & 0xffffffffULL);
+    return low_state == (uint32_t)VMCH_SYS_STATE_SHUTDOWN_ON_GOING ||
            (status & (VMCH_SYS_STATUS_TURN_OFF_REQUEST |
                       VMCH_SYS_STATUS_REBOOT_REQUEST)) != 0ULL;
 }
@@ -446,8 +448,9 @@ static void quiesce_daemons_for_shutdown(uint64_t state, uint64_t status) {
     uint64_t t0 = mono_ms();
     static const char *const k_excludes[] = { "kstuff", "sceshell", "scesyscore", "vmch_fan" };
 
-    /* Phase 1: stop vrr-on / vrr-lfcd first (releases GPU BAR 0xe0600000 DMAP) */
-    static const char *const k_vrr_names[] = { "vrr-on", "vrr-lfc", "lfcd" };
+    /* Phase 1: stop vrr-on / vrr-lfcd first (releases GPU BAR 0xe0600000 DMAP;
+     * note vrr-on runs with ki_tdname="payload.elf" on FW 13.60). */
+    static const char *const k_vrr_names[] = { "vrr-on", "vrr-lfc", "lfcd", "payload.elf" };
     pid_t vrr_pids[8];
     size_t vrr_n = vmch_proc_collect_matching(k_vrr_names, sizeof(k_vrr_names) / sizeof(k_vrr_names[0]),
                                               k_excludes, sizeof(k_excludes) / sizeof(k_excludes[0]),
@@ -457,13 +460,22 @@ static void quiesce_daemons_for_shutdown(uint64_t state, uint64_t status) {
     int vrr_term = 0, vrr_kill = 0;
     stop_pid_group(vrr_pids, vrr_n, 600, &vrr_term, &vrr_kill);
 
-    /* Phase 2: stop memory/game/network homebrew daemons cleanly (leave kstuff alone) */
-    static const char *const k_daemon_names[] = {
+    /* Phase 2: stop all non-kstuff homebrew daemons including elfldr.elf
+     * (leave kstuff.elf alone so its own ShellCore/FPKG shutdown runs cleanly;
+     * leave klogsrv alive when dev_mode=1 for live shutdown klog capture). */
+    static const char *const k_daemon_names_prod[] = {
         "vi.qssr", "qssr", "leonida", "vicefx", "mvfg", "vicetuner",
-        "wheelpad", "pldmgr", "ftpsrv", "klogsrv", "ps5debug"
+        "wheelpad", "pldmgr", "ftpsrv", "klogsrv", "ps5debug", "elfldr"
     };
+    static const char *const k_daemon_names_dev[] = {
+        "vi.qssr", "qssr", "leonida", "vicefx", "mvfg", "vicetuner",
+        "wheelpad", "pldmgr", "ftpsrv", "ps5debug", "elfldr"
+    };
+    const char *const *d_names = g_dev_mode ? k_daemon_names_dev : k_daemon_names_prod;
+    size_t d_name_cnt = g_dev_mode ? (sizeof(k_daemon_names_dev) / sizeof(k_daemon_names_dev[0]))
+                                   : (sizeof(k_daemon_names_prod) / sizeof(k_daemon_names_prod[0]));
     pid_t d_pids[32];
-    size_t d_n = vmch_proc_collect_matching(k_daemon_names, sizeof(k_daemon_names) / sizeof(k_daemon_names[0]),
+    size_t d_n = vmch_proc_collect_matching(d_names, d_name_cnt,
                                             k_excludes, sizeof(k_excludes) / sizeof(k_excludes[0]),
                                             d_pids, sizeof(d_pids) / sizeof(d_pids[0]));
     add_unique_pid(d_pids, &d_n, sizeof(d_pids) / sizeof(d_pids[0]),

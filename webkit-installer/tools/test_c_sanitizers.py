@@ -384,12 +384,14 @@ int main(void) {
     assert(!is_valid_qssr_gfx_struct(1, 0, 0, 0, 0));
 
     /* 12. Automatic shutdown/reboot event-flag detector & daemon exclusion filter */
-    assert(!is_full_shutdown_requested(1000ULL, 0ULL));          /* WORKING */
-    assert(!is_full_shutdown_requested(300ULL, 0x400ULL));       /* Rest Mode */
-    assert(!is_full_shutdown_requested(500ULL, 0x200000ULL));    /* ShellUI standby bit */
-    assert(is_full_shutdown_requested(100ULL, 0ULL));            /* SHUTDOWN_ON_GOING */
-    assert(is_full_shutdown_requested(1000ULL, 0x100ULL));       /* TURN_OFF_REQUEST */
-    assert(is_full_shutdown_requested(1000ULL, 0x200ULL));       /* REBOOT_REQUEST */
+    assert(!is_full_shutdown_requested(0x1000003e8ULL, 0x4080004ULL)); /* WORKING w/ high counter bit */
+    assert(!is_full_shutdown_requested(1000ULL, 0ULL));                /* WORKING */
+    assert(!is_full_shutdown_requested(300ULL, 0x400ULL));             /* Rest Mode */
+    assert(!is_full_shutdown_requested(500ULL, 0x200000ULL));          /* ShellUI standby bit */
+    assert(is_full_shutdown_requested(0x100000064ULL, 0x4080004ULL));  /* FW 13.60 SHUTDOWN_ON_GOING */
+    assert(is_full_shutdown_requested(100ULL, 0ULL));                  /* SHUTDOWN_ON_GOING */
+    assert(is_full_shutdown_requested(1000ULL, 0x100ULL));             /* TURN_OFF_REQUEST */
+    assert(is_full_shutdown_requested(1000ULL, 0x200ULL));             /* REBOOT_REQUEST */
     static const char *const q_needles[] = { "ftpsrv", "wheelpad" };
     static const char *const q_excludes[] = { "wheelpad" };
     pid_t q_pids[4] = {0};
@@ -413,7 +415,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.7.0"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.7.1"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

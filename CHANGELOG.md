@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.7.1] — 2027-01-01
+### Real-Hardware `/dev/klog` Fix: Shutdown Supervisor 32-Bit State Mask + `elfldr`/`payload.elf` Teardown
+- **Fixed `SceSystemStateMgrInfo` 32-Bit Mask (`vice_runner.c`):** Live FW `13.60` `/dev/klog` capture revealed `SceSystemStateMgrInfo` carries a high counter bit (`0x100000064` for `state=100` `SHUTDOWN_ON_GOING`) while `status=0x4080004` does not always set `0x200` at the start of reboot. Masking `(state & 0xffffffffULL) == 100` triggers teardown immediately — a full ~5 s before `sceUmdReboot(0)`.
+- **Complete Daemon Teardown (`vice_runner.c`):** Added `"payload.elf"` (live process name of `vrr-on.elf` on FW `13.60`) to Phase 1 and `"elfldr"` to Phase 2 so zero non-`kstuff` homebrew daemons remain alive at `sceUmdReboot(0)`, while keeping `klogsrv` alive when `"dev_mode": true`.
+
 ## [0.7.0] — 2027-01-01
 ### Streamlined 4-Profile QSSR-First Architecture
 - **Ultra-Clean 4-Icon Launcher (`app.js`, `style.css`, `http_server.c`, `profiles/`):** Replaced legacy `ViceFX` / `ViceTuner` profiles with 4 focused, lightweight QSSR-first modes (`grid-template-columns: repeat(4, 1fr)`):
