@@ -162,16 +162,29 @@ static void run_log_close(void) {
     }
 }
 
-static void vmch_notify(const char *fmt, ...) {
+static int g_quiet_notify = 0;
+
+static void vmch_notify_raw(const char *fmt, va_list args) {
     notify_request_t req;
-    va_list args;
-
     memset(&req, 0, sizeof(req));
-    va_start(args, fmt);
     vsnprintf(req.message, sizeof(req.message), fmt, args);
-    va_end(args);
-
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+}
+
+static void vmch_notify(const char *fmt, ...) {
+    if (g_quiet_notify)
+        return;
+    va_list args;
+    va_start(args, fmt);
+    vmch_notify_raw(fmt, args);
+    va_end(args);
+}
+
+static void vmch_notify_err(const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    vmch_notify_raw(fmt, args);
+    va_end(args);
 }
 
 static int str_ieq(const char *a, const char *b) {
@@ -943,7 +956,7 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         int wrc = wait_for_vicefx_ready(sec, 1);
         if (wrc != 0) {
             if (wrc == -1)
-                vmch_notify("Vice Machine: timeout esperando ViceFX 3D (post-launch omitido)");
+                vmch_notify_err("Vice Machine: timeout esperando ViceFX 3D (post-launch omitido)");
             *post_aborted = 1;
         }
         return;
@@ -958,7 +971,7 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         int wrc = wait_for_vicefx_ready(sec, has_leonida);
         if (wrc != 0) {
             if (wrc == -1)
-                vmch_notify("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
+                vmch_notify_err("Vice Machine: timeout esperando ViceFX (post-launch omitido)");
             *post_aborted = 1;
         }
         return;
@@ -1108,6 +1121,7 @@ static void load_config(char *default_profile, size_t prof_len,
     if (skip_hen) {
         *skip_hen = extract_json_bool(buf, "skip_hen", 0);
     }
+    g_quiet_notify = extract_json_bool(buf, "quiet_notify", 0);
 }
 
 static void tune_elfldr_socket(int fd) {
@@ -1730,7 +1744,7 @@ static void launch_title_uri(const char *title_id) {
             title_id, uid, (uint32_t)init_rc, app_id,
             (unsigned long long)dt_user, (unsigned long long)dt_init, (unsigned long long)dt_launch);
     if ((int32_t)app_id <= 0) {
-        vmch_notify("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
+        vmch_notify_err("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
         return;
     }
 
@@ -1911,7 +1925,7 @@ int main(void) {
                                  resolved, sizeof(resolved))) {
             run_log("action=LEONIDA missing in %s/payloads/ and %s",
                     VMCH_DATA_DIR, VMCH_PLDMGR_PAYLOADS_DIR);
-            vmch_notify("Vice Machine: LeonidaLoader*.elf no encontrado");
+            vmch_notify_err("Vice Machine: LeonidaLoader*.elf no encontrado");
             run_log_close();
             return 1;
         }
@@ -1949,7 +1963,7 @@ int main(void) {
                 vmch_notify("Vice Machine: esperando ViceFX FSR4 antes de Leonida...");
                 if (wait_for_vicefx_ready(45, 1) != 0) {
                     run_log("action=LEONIDA abort: ViceFX not ready after 45s");
-                    vmch_notify("Vice Machine: ViceFX no listo; Leonida cancelado por seguridad");
+                    vmch_notify_err("Vice Machine: ViceFX no listo; Leonida cancelado por seguridad");
                     run_log_close();
                     return 1;
                 }
@@ -1971,7 +1985,7 @@ int main(void) {
                 if (dbg_rc == 0) {
                     usleep(1000000);
                 } else {
-                    vmch_notify("Vice Machine: aviso, fallo ps5debug-NG (rc=%d)", dbg_rc);
+                    vmch_notify_err("Vice Machine: aviso, fallo ps5debug-NG (rc=%d)", dbg_rc);
                 }
             }
         }
@@ -1986,7 +2000,7 @@ int main(void) {
             run_log_close();
             return 0;
         }
-        vmch_notify("Vice Machine: error lanzando %s (rc=%d)", resolved, rc);
+        vmch_notify_err("Vice Machine: error lanzando %s (rc=%d)", resolved, rc);
         run_log_close();
         return 1;
     }
@@ -2029,7 +2043,7 @@ int main(void) {
             if (!exited) {
                 run_log("restart_game abort: app_id=0x%08x still running after 6000ms",
                         (uint32_t)running_id);
-                vmch_notify("Vice Machine: %s no se cerro a tiempo; reinicio cancelado", launch_title);
+                vmch_notify_err("Vice Machine: %s no se cerro a tiempo; reinicio cancelado", launch_title);
                 run_log_close();
                 return 1;
             }
@@ -2050,7 +2064,7 @@ int main(void) {
             launch_delay_sec, fan_target_c, skip_hen);
     run_log("session=%s", warm_reason);
     if (warm) {
-        vmch_notify("Vice Machine: sesion activa (%s) — kstuff/OnionHEN bloqueados", warm_reason);
+        vmch_notify_err("Vice Machine: sesion activa (%s) — kstuff/OnionHEN bloqueados", warm_reason);
         run_log_close();
         return 0;
     }
@@ -2065,7 +2079,7 @@ int main(void) {
     FILE *pf = fopen(profile_path, "r");
     if (!pf) {
         run_log("error profile not found: %s errno=%d", profile_path, errno);
-        vmch_notify("Vice Machine: perfil no encontrado\n%s", profile_path);
+        vmch_notify_err("Vice Machine: perfil no encontrado\n%s", profile_path);
         dismiss_webkit_to_home();
         run_log_close();
         return 1;
@@ -2080,7 +2094,7 @@ int main(void) {
     if (preflight_check_profile(profile_path, leonida_elf, fw_dec, skip_hen,
                                 bad_crit, sizeof(bad_crit), &missing_opt,
                                 &has_leonida, &has_vicefx) != 0) {
-        vmch_notify("Vice Machine: falta/corrupto %s\nRevisa %s/payloads/", bad_crit, VMCH_DATA_DIR);
+        vmch_notify_err("Vice Machine: falta/corrupto %s\nRevisa %s/payloads/", bad_crit, VMCH_DATA_DIR);
         dismiss_webkit_to_home();
         run_log_close();
         return 1;
@@ -2180,7 +2194,7 @@ int main(void) {
                                       resolved_elf, sizeof(resolved_elf), &from_pldmgr)) {
                 if (is_critical_elf(req_name)) {
                     run_log("abort chain: critical missing %s", req_name);
-                    vmch_notify("Vice Machine: falta %s", req_name);
+                    vmch_notify_err("Vice Machine: falta %s", req_name);
                     aborted = 1;
                     break;
                 }
@@ -2233,7 +2247,7 @@ int main(void) {
                                       resolved_elf, sizeof(resolved_elf), &from_pldmgr)) {
                 if (is_critical_elf(line)) {
                     run_log("abort chain: critical missing %s", line);
-                    vmch_notify("Vice Machine: falta %s", line);
+                    vmch_notify_err("Vice Machine: falta %s", line);
                     aborted = 1;
                     break;
                 }
@@ -2289,12 +2303,12 @@ int main(void) {
             fail_count++;
             if (is_kstuff) {
                 run_log("abort chain: %s failed (rc=%d)", target_elf, rc);
-                vmch_notify("Vice Machine: fallo %s (rc=%d) — cadena detenida", target_elf, rc);
+                vmch_notify_err("Vice Machine: fallo %s (rc=%d) — cadena detenida", target_elf, rc);
                 aborted = 1;
                 break;
             }
             if (is_onion) {
-                vmch_notify("Vice Machine: fallo OnionHEN.elf (rc=%d, err=%d)", rc, send_errno);
+                vmch_notify_err("Vice Machine: fallo OnionHEN.elf (rc=%d, err=%d)", rc, send_errno);
             }
         }
     }
@@ -2313,7 +2327,7 @@ int main(void) {
                 vmch_notify("Vice Machine listo (%d payloads)\nOrbis OS operativo", ok_count);
             }
         } else if (fail_count > 0) {
-            vmch_notify("Vice Machine: %d OK, %d omitidos/error (ver last_run.log)", ok_count, fail_count);
+            vmch_notify_err("Vice Machine: %d OK, %d omitidos/error (ver last_run.log)", ok_count, fail_count);
         }
 
         if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C &&

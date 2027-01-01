@@ -161,7 +161,8 @@ int32_t kernel_set_ucred_caps(pid_t pid, const uint8_t caps[16]) { (void)pid; (v
 int mdbg_copyout(pid_t pid, intptr_t addr, void *buf, size_t len) { (void)pid; (void)addr; (void)buf; (void)len; return -1; }
 int mdbg_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len) { (void)pid; (void)buf; (void)addr; (void)len; return -1; }
 int sceKernelGetAppInfo(pid_t pid, vmch_app_info_t *info) { (void)pid; (void)info; return -1; }
-int sceKernelSendNotificationRequest(int a, notify_request_t *b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+static int g_notify_calls = 0;
+int sceKernelSendNotificationRequest(int a, notify_request_t *b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; g_notify_calls++; return 0; }
 int sceKernelLoadStartModule(const char *a, size_t b, const void *c, uint32_t d, const void *e, int *f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return -1; }
 int sceUserServiceInitialize(void *a) { (void)a; return 0; }
 int sceUserServiceGetForegroundUser(int *a) { (void)a; return -1; }
@@ -287,6 +288,17 @@ int main(void) {
     assert(vmch_xml_apply_buffer(bad_xml, state_json, "01.002.001", mock_xml_write_cb, &mw, &xst) != 0);
     assert(mw.count == 0 && xst.lines_failed == 1);
 
+    /* 7. quiet_notify suppresses info popups while preserving critical error popups */
+    g_notify_calls = 0;
+    g_quiet_notify = 1;
+    vmch_notify("silent info");
+    assert(g_notify_calls == 0);
+    vmch_notify_err("critical error");
+    assert(g_notify_calls == 1);
+    g_quiet_notify = 0;
+    vmch_notify("normal info");
+    assert(g_notify_calls == 2);
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -304,7 +316,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.0"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.1"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

@@ -2,6 +2,10 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.1] — 2027-01-01
+### Silent Pop-Up Mode (`quiet_notify`)
+- **Configurable Silent Progress Toasts (`vice_runner.c`, `profiles/config.json`):** Added `"quiet_notify": true` option to suppress Vice Machine informational PS5 pop-ups (`ejecutando...`, `listo`, `abriendo...`, `lanzado`, `reiniciando...`) while preserving critical error and Anti-Double-kstuff guard alerts (`vmch_notify_err`). Covered by ASan + UBSan unit tests.
+
 ## [0.6.0] — 2027-01-01
 ### Zero-Resident-RAM XML Patcher & Ultra-Lean Gaming Profiles
 - **Native One-Shot XML Game Patcher (`vmch_xml_patch.h`, `vice_runner.c`):** When `OnionHEN` is skipped (`"skip_hen": true` in `config.json`), `vice_runner` now automatically reads enabled game patches from `/data/vice_machine/patches/` (or read-only fallback `/data/OnionHEN/patches/`), verifies Title ID (`sceKernelGetAppInfo`), `contentVersion` (`param.json`), and mapped ELF header (`0x400000`), applies verified byte writes via `mdbg_copyin` + readback right after game launch, and exits with **zero resident RAM or ShellUI hooks** (~4 s faster boot + 37 MB saved while keeping native `70 °C` fan control).

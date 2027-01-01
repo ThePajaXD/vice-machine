@@ -6,5 +6,6 @@
   "leonida_elf": "LeonidaLoader_v0.8.elf",
   "fan_target_c": 70,
   "skip_hen": false,
+  "quiet_notify": false,
   "data_dir": "/data/vice_machine"
 }
