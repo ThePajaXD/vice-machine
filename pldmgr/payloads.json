@@ -4,15 +4,15 @@
     {
       "id": "vice-machine-webkit",
       "name": "Vice Machine WebKit Installer",
-      "filename": "ViceMachine_WebKit_v0.7.0.elf",
-      "url": "https://github.com/ThePajaXD/vice-machine/releases/download/v0.7.0/ViceMachine_WebKit_v0.7.0.elf",
+      "filename": "ViceMachine_WebKit_v0.7.1.elf",
+      "url": "https://github.com/ThePajaXD/vice-machine/releases/download/v0.7.1/ViceMachine_WebKit_v0.7.1.elf",
       "source": "https://github.com/ThePajaXD/vice-machine/releases",
-      "source_direct": "https://github.com/ThePajaXD/vice-machine/releases/download/v0.7.0/ViceMachine_WebKit_v0.7.0.elf",
+      "source_direct": "https://github.com/ThePajaXD/vice-machine/releases/download/v0.7.1/ViceMachine_WebKit_v0.7.1.elf",
       "description": "Standalone offline PS5 WebKit Home Screen launcher & profile kit for GTA VI (VMCH00001, :18184, FW 3.00-13.60)",
       "last_update": "2027-01-01",
-      "version": "v0.7.0",
+      "version": "v0.7.1",
       "category": "Launchers & Autoloaders",
-      "checksum": "046dc61676df9edac751caefbcc2b4e6e7ae6ff98f22274158284a5a5aa037f5"
+      "checksum": "f0fa2d47d46ad4408f42cadefb7fadfac2d80d9ec526ede43f74b40151e9cd4c"
     }
   ]
 }
