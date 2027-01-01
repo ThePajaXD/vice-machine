@@ -155,6 +155,7 @@ return async function (api) {
           onLeonida: () => runAction("ACTION:LEONIDA"),
           onLaunchGame: () => runAction("ACTION:LAUNCH_GAME"),
           onRestartGame: () => runAction("ACTION:RESTART_GAME"),
+          onPldmgr: () => runAction("ACTION:PLDMGR"),
           onReturnMenu: () => {},
         });
       });

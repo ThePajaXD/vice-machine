@@ -156,6 +156,7 @@ static void run_log_close(void) {
 }
 
 static int g_quiet_notify = 0;
+static int g_dev_mode = 0;
 
 static void vmch_notify_raw(const char *fmt, va_list args) {
     notify_request_t req;
@@ -1138,6 +1139,7 @@ static void load_config(char *default_profile, size_t prof_len,
         *skip_hen = extract_json_bool(buf, "skip_hen", 0);
     }
     g_quiet_notify = extract_json_bool(buf, "quiet_notify", 0);
+    g_dev_mode = extract_json_bool(buf, "dev_mode", 0);
 }
 
 static void tune_elfldr_socket(int fd) {
@@ -2163,6 +2165,33 @@ int main(void) {
         return 0;
     }
 
+    if (strcmp(slot_val, "ACTION:PLDMGR") == 0) {
+        char pm_path[448];
+        char pm_name[128];
+        int pm_from_pldmgr = 0;
+        if (!resolve_payload_path("pldmgr.elf", pm_path, sizeof(pm_path),
+                                  pm_name, sizeof(pm_name), &pm_from_pldmgr)) {
+            run_log("action=PLDMGR missing pldmgr.elf");
+            vmch_notify_err("Vice Machine: pldmgr.elf no encontrado");
+            run_log_close();
+            return 1;
+        }
+        size_t sent = 0;
+        int err = 0;
+        int rc = send_elf_file(pm_path, 2, &sent, &err);
+        run_log("action=PLDMGR elf=%s pldmgr=%d rc=%d bytes=%zu errno=%d",
+                pm_name, pm_from_pldmgr, rc, sent, err);
+        if (rc == 0) {
+            vmch_notify("Vice Machine: pldmgr activo (:8084)");
+            dismiss_webkit_to_home();
+            run_log_close();
+            return 0;
+        }
+        vmch_notify_err("Vice Machine: error lanzando pldmgr (rc=%d)", rc);
+        run_log_close();
+        return 1;
+    }
+
     if (strcmp(slot_val, "ACTION:RESTART_GAME") == 0) {
         /* Query running BigApp BEFORE dismissing WebKit so suspended GTA VI
          * is reliably detected; fall back to sceLncUtilGetAppIdOfRunningBigApp. */
@@ -2287,6 +2316,8 @@ int main(void) {
     int launched_early = 0;
     int post_aborted = 0;
     int kstuff_sent = 0;
+    int pldmgr_sent = 0;
+    int ps5debug_sent = 0;
     int aborted = 0;
     int last_step_skipped = 0;
     int fan_watchdog_started = 0;
@@ -2450,6 +2481,12 @@ int main(void) {
             if (is_kstuff) {
                 kstuff_sent = 1;
             }
+            if (str_istarts_with(target_elf, "pldmgr")) {
+                pldmgr_sent = 1;
+            }
+            if (str_istarts_with(target_elf, "ps5debug")) {
+                ps5debug_sent = 1;
+            }
         } else {
             fail_count++;
             if (is_kstuff) {
@@ -2465,10 +2502,30 @@ int main(void) {
     }
     fclose(pf);
 
-    run_log("summary ok=%d fail=%d skip=%d aborted=%d post_aborted=%d no_auto_launch=%d",
-            ok_count, fail_count, skip_count, aborted, post_aborted, no_auto_launch);
+    run_log("summary ok=%d fail=%d skip=%d aborted=%d post_aborted=%d no_auto_launch=%d dev_mode=%d",
+            ok_count, fail_count, skip_count, aborted, post_aborted, no_auto_launch, g_dev_mode);
 
     if (!aborted) {
+        /* Optional dev_mode (config.json): auto-load pldmgr.elf before game launch
+         * so clean production profiles (dev_mode=false) stay zero-bloat. */
+        if (g_dev_mode && !pldmgr_sent && !is_process_running("pldmgr")) {
+            char pm_path[448], pm_name[128];
+            int pm_fb = 0;
+            if (resolve_payload_path("pldmgr.elf", pm_path, sizeof(pm_path),
+                                     pm_name, sizeof(pm_name), &pm_fb)) {
+                size_t sent_b = 0;
+                int s_err = 0;
+                int prc = send_elf_file(pm_path, 2, &sent_b, &s_err);
+                run_log("dev_mode auto-pldmgr elf=%s rc=%d bytes=%zu errno=%d",
+                        pm_name, prc, sent_b, s_err);
+                if (prc == 0) {
+                    pldmgr_sent = 1;
+                    ok_count++;
+                    usleep(500000);
+                }
+            }
+        }
+
         if (fail_count == 0 && !post_aborted) {
             if (launched_early) {
                 vmch_notify("Vice Machine listo (%d payloads)\nViceFX + servicios activos", ok_count);
@@ -2492,9 +2549,32 @@ int main(void) {
         }
 
         if (!launched_early && !no_auto_launch && launch_title[0]) {
+            if (g_dev_mode && has_vicefx && !ps5debug_sent)
+                snapshot_vfx_status();
             if (launch_delay_sec > 0)
                 sleep((unsigned int)launch_delay_sec);
             launch_title_uri(launch_title);
+        }
+
+        /* Optional dev_mode: auto-load ps5debug-NG.elf AFTER ViceFX settles (if active)
+         * so dev tools never collide with ViceFX on 0x8f6b000. */
+        if (g_dev_mode && !post_aborted && !ps5debug_sent && !tcp_port_open(VMCH_PS5DEBUG_PORT)) {
+            int can_dbg = 1;
+            if (has_vicefx && !launched_early && !no_auto_launch) {
+                can_dbg = (wait_for_vicefx_ready(60, 0) == 0);
+            }
+            if (can_dbg) {
+                char dbg_path[448], dbg_name[128];
+                int dbg_fb = 0;
+                if (resolve_payload_path("ps5debug-NG.elf", dbg_path, sizeof(dbg_path),
+                                         dbg_name, sizeof(dbg_name), &dbg_fb)) {
+                    size_t sent_b = 0;
+                    int s_err = 0;
+                    int drc = send_elf_file(dbg_path, 2, &sent_b, &s_err);
+                    run_log("dev_mode auto-ps5debug elf=%s rc=%d bytes=%zu errno=%d",
+                            dbg_name, drc, sent_b, s_err);
+                }
+            }
         }
 
         if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C) {

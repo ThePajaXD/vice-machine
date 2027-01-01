@@ -74,6 +74,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "get_fw_decimal")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "resolve_leonida_elf")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "ACTION:RESTART_GAME")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "ACTION:PLDMGR")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "dev_mode")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceSystemServiceKillApp")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "@leonida")
     assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "sceLncUtilLaunchApp")
@@ -117,9 +119,11 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LEONIDA")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:LAUNCH_GAME")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:RESTART_GAME")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "ACTION:PLDMGR")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:LEONIDA")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:LAUNCH_GAME")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:RESTART_GAME")
+    assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:PLDMGR")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "enterWarmBootGuard")
     assert_not_contains(os.path.join(ROOT, "payloads/autoloader.js"), "/data/ps5_autoloader")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
@@ -142,6 +146,8 @@ def main():
     assert cfg["leonida_elf"] == "LeonidaLoader_v0.8.elf"
     assert cfg["fan_target_c"] == 70
     assert cfg["skip_hen"] is False
+    assert cfg["quiet_notify"] is False
+    assert cfg["dev_mode"] is False
     assert cfg["data_dir"] == "/data/vice_machine"
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "qssr-settings.txt"))

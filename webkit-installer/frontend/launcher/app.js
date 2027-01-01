@@ -186,8 +186,9 @@
   var btnLeonida = el('button', 'btnLeonida', guardActions, 'Lanzar solo Leonida', 'guard-btn primary');
   var btnLaunchGame = el('button', 'btnLaunchGame', guardActions, 'Abrir GTA VI (' + GAME_TITLE_ID + ')', 'guard-btn');
   var btnRestartGame = el('button', 'btnRestartGame', guardActions, 'Reiniciar GTA VI', 'guard-btn');
+  var btnPldmgr = el('button', 'btnPldmgr', guardActions, 'Lanzar pldmgr', 'guard-btn');
   var btnReturnMenu = el('button', 'btnReturnMenu', guardActions, 'Logs', 'guard-btn');
-  var guardButtons = [btnLeonida, btnLaunchGame, btnRestartGame, btnReturnMenu];
+  var guardButtons = [btnLeonida, btnLaunchGame, btnRestartGame, btnPldmgr, btnReturnMenu];
   for (var gb = 0; gb < guardButtons.length; gb++) guardButtons[gb].type = 'button';
   var guardIdx = 0;
 
@@ -378,6 +379,7 @@
       onLeonida: incoming.onLeonida || prevCallbacks.onLeonida,
       onLaunchGame: incoming.onLaunchGame || prevCallbacks.onLaunchGame,
       onRestartGame: incoming.onRestartGame || prevCallbacks.onRestartGame,
+      onPldmgr: incoming.onPldmgr || prevCallbacks.onPldmgr,
       onReturnMenu: incoming.onReturnMenu || prevCallbacks.onReturnMenu
     };
     if (incoming.message) guardText.textContent = incoming.message;
@@ -455,6 +457,23 @@
         update(100, 'Reabre Vice Machine para reiniciar GTA VI.', 'warn');
       }
     } else if (idx === 3) {
+      if (btnPldmgr.disabled) return;
+      btnPldmgr.disabled = true;
+      update(92, 'Inyectando Payload Manager (pldmgr)…', 'running');
+      if (typeof guardCallbacks.onPldmgr === 'function') {
+        Promise.resolve(guardCallbacks.onPldmgr()).then(function () {
+          update(100, 'pldmgr activo (:8084).', 'done');
+        }, function (err) {
+          btnPldmgr.disabled = false;
+          update(92, 'Error lanzando pldmgr: ' + (err && err.message ? err.message : err), 'error');
+        });
+      } else if (dispatchSlotAction('ACTION:PLDMGR')) {
+        update(95, 'Enviando ACTION:PLDMGR…', 'running');
+      } else {
+        btnPldmgr.disabled = false;
+        update(100, 'Reabre Vice Machine para lanzar pldmgr.', 'warn');
+      }
+    } else if (idx === 4) {
       toggleLogs();
       if (typeof guardCallbacks.onReturnMenu === 'function') {
         guardCallbacks.onReturnMenu();
@@ -465,7 +484,8 @@
   btnLeonida.onclick = function () { guardIdx = 0; renderGuardFocus(); runGuardAction(0); };
   btnLaunchGame.onclick = function () { guardIdx = 1; renderGuardFocus(); runGuardAction(1); };
   btnRestartGame.onclick = function () { guardIdx = 2; renderGuardFocus(); runGuardAction(2); };
-  btnReturnMenu.onclick = function () { guardIdx = 3; renderGuardFocus(); runGuardAction(3); };
+  btnPldmgr.onclick = function () { guardIdx = 3; renderGuardFocus(); runGuardAction(3); };
+  btnReturnMenu.onclick = function () { guardIdx = 4; renderGuardFocus(); runGuardAction(4); };
 
   window.addEventListener('keydown', function (ev) {
     var key = ev.key || '';

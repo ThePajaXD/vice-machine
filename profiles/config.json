@@ -7,5 +7,6 @@
   "fan_target_c": 70,
   "skip_hen": false,
   "quiet_notify": false,
+  "dev_mode": false,
   "data_dir": "/data/vice_machine"
 }

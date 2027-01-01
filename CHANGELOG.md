@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.6] — 2027-01-01
+### Clean-by-Default Launchers + Opt-In `dev_mode` & On-Demand `pldmgr`
+- **`"dev_mode": false` (`profiles/config.json`, `vice_runner.c`):** Keeps all gaming profiles ultra-clean in stable daily use (zero idle `pldmgr` / `ps5debug-NG`). Flipping `"dev_mode": true` automatically injects `pldmgr.elf` and `ps5debug-NG.elf` (safely after ViceFX settles on `0x8f6b000`) on any profile without editing profile files.
+- **Warm-Boot Guard `Lanzar pldmgr` (`ACTION:PLDMGR`):** Added a 1-click button in `app.js` / `autoloader.js` / `vice_runner.c` to launch Payload Manager (`:8084`) on demand during any active session without rebooting.
+
 ## [0.6.5] — 2027-01-01
 ### Real-Hardware Fixes: QSSR Sandbox PRX Staging (`0x80020002`) & XML `.text` Patching
 - **Native QSSR Sandbox Bridge (`vice_runner.c`):** When `VI.QSSR` is active and `/data/VI-QSSR/libScePsmlMfsr2b.prx` (or `/data/QSSR/`) exists, automatically stages the PRX into `/mnt/sandbox/<TITLE_ID>_000/data/VI-QSSR/` right after `sceLncUtilLaunchApp()`, eliminating `rc 80020002` (`ENOENT`) inside GTA VI's sandbox with zero extra daemons and automatic tmpfs cleanup on game exit.
