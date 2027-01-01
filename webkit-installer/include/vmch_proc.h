@@ -131,3 +131,65 @@ static inline int vmch_proc_find_any_substr(const char *const *needles, size_t c
     free(buf);
     return found;
 }
+
+/* Collect unique PIDs (> 1, != self) whose ki_tdname matches any substring in
+ * needles (case-insensitive) and does not match any substring in excludes. */
+static inline size_t vmch_proc_collect_matching(const char *const *needles, size_t needle_count,
+                                                const char *const *excludes, size_t exclude_count,
+                                                pid_t *out_pids, size_t max_pids) {
+    if (!needles || needle_count == 0 || !out_pids || max_pids == 0)
+        return 0;
+    pid_t mypid = getpid();
+    size_t buf_size = 0;
+    uint8_t *buf = vmch_sysctl_proc_all(&buf_size);
+    if (!buf)
+        return 0;
+
+    size_t found = 0;
+    const uint8_t *end = buf + buf_size;
+    for (const uint8_t *ptr = buf; ptr + 4 <= end && found < max_pids;) {
+        int ki_structsize = 0;
+        memcpy(&ki_structsize, ptr, sizeof(ki_structsize));
+        if (ki_structsize < 467 || ptr + ki_structsize > end)
+            break;
+        pid_t ki_pid = 0;
+        memcpy(&ki_pid, ptr + 72, sizeof(ki_pid));
+        char tdname[24];
+        memcpy(tdname, ptr + 447, 19);
+        tdname[19] = '\0';
+        ptr += ki_structsize;
+
+        if (ki_pid <= 1 || ki_pid == mypid)
+            continue;
+        int excluded = 0;
+        for (size_t e = 0; excludes && e < exclude_count; e++) {
+            if (vmch_str_icontains(tdname, excludes[e])) {
+                excluded = 1;
+                break;
+            }
+        }
+        if (excluded)
+            continue;
+        int matched = 0;
+        for (size_t i = 0; i < needle_count; i++) {
+            if (vmch_str_icontains(tdname, needles[i])) {
+                matched = 1;
+                break;
+            }
+        }
+        if (!matched)
+            continue;
+        int dup = 0;
+        for (size_t k = 0; k < found; k++) {
+            if (out_pids[k] == ki_pid) {
+                dup = 1;
+                break;
+            }
+        }
+        if (!dup)
+            out_pids[found++] = ki_pid;
+    }
+
+    free(buf);
+    return found;
+}

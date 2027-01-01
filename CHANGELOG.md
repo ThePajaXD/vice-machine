@@ -2,6 +2,14 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.12] — 2027-01-01
+### Automatic Event-Driven Reboot/Shutdown Supervisor + `kstuff-ng-p2k v1.06.5`
+- **Orbis OS Power-Event Supervisor (`vice_runner.c`, `vmch_proc.h`):** Upgrades the lightweight single-`fork()` `vmch_fan` daemon to poll native `libkernel` power flags (`SceSystemStateMgrInfo == 100` / `SceSystemStateMgrStatus & (0x100 | 0x200)`) every 200 ms across all profiles (while excluding Rest Mode `0x400` / `0x200000`). The instant the user clicks *Restart* or *Turn Off* in PS5 UI, it automatically:
+  1. Sends `SIGTERM` to `vrr-on` / `vrr-lfcd` first (up to 600 ms grace) so baseline VRR is restored and all GPU BAR `0xe0600000` DMAP accesses stop BEFORE Orbis powers down DCN 2.0.
+  2. Stops non-`kstuff` homebrew daemons (`VI.QSSR`, `leonida-ee`, `ps5-vicefx`, `wheelpad`, `pldmgr`, `ftpsrv`, `klogsrv`, `ps5debug`) with `SIGTERM` → 400 ms → `SIGKILL` fallback while never touching `kstuff` or Orbis OS processes.
+  3. Writes an `fsync()`ed audit line to `/data/vice_machine/last_shutdown.log`, calls `sync()` to flush UFS buffers to SSD, and exits cleanly (`_exit(0)`).
+- **Pinned `kstuff-ng-p2k v1.06-p2k.5` (`payload_sources.json`, `payload_fetcher.c`):** Upgrades `kstuff.elf` (`525a4442...`) with entitlement-only DLC crash fixes and UELF unmount / Rest Mode resume hardening.
+
 ## [0.6.11] — 2027-01-01
 ### Opt-In Imperceptible 3D Trim for QSSR (`"qssr_gfx_trim": true`)
 - **One-Shot QSSR 3D Graphics Trim (`vice_runner.c`, 0 Resident RAM):** When `"qssr_gfx_trim": true` in `config.json` and `VI.QSSR` is active on `PPSA38500 01.002.001` (with `0` overlap against `VI.QSSR` and `Leonida EE`), applies strictly byte-verified `BvhQuality = low` (12-byte match at RVA `0x3f7444f` + runtime global `0xa919914`) and canonical-pointer / 5-field sanity-checked `fwAdvancedGraphicsSettings` trims (`ShadowGrassShadows = low`, `ShadowAlphaShadowQuality = low`, `SsroSampleCount = 1`). Covered by ASan + UBSan unit tests.

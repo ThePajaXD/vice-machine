@@ -189,6 +189,9 @@ int sceKernelGetAppInfo(pid_t pid, void *info) {
     }
     return -1;
 }
+int sceKernelOpenEventFlag(vmch_evflag_t *ef, const char *name) { (void)name; if (ef) *ef = -1; return -1; }
+int sceKernelPollEventFlag(vmch_evflag_t ef, uint64_t a, unsigned int b, uint64_t *r) { (void)ef; (void)a; (void)b; if (r) *r = 0; return -1; }
+int sceKernelCloseEventFlag(vmch_evflag_t ef) { (void)ef; return 0; }
 static int g_notify_calls = 0;
 int sceKernelSendNotificationRequest(int a, notify_request_t *b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; g_notify_calls++; return 0; }
 int sceKernelLoadStartModule(const char *a, size_t b, const void *c, uint32_t d, const void *e, int *f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return -1; }
@@ -380,6 +383,19 @@ int main(void) {
     assert(!is_valid_qssr_gfx_struct(1, 6, 0, 0, 2));
     assert(!is_valid_qssr_gfx_struct(1, 0, 0, 0, 0));
 
+    /* 12. Automatic shutdown/reboot event-flag detector & daemon exclusion filter */
+    assert(!is_full_shutdown_requested(1000ULL, 0ULL));          /* WORKING */
+    assert(!is_full_shutdown_requested(300ULL, 0x400ULL));       /* Rest Mode */
+    assert(!is_full_shutdown_requested(500ULL, 0x200000ULL));    /* ShellUI standby bit */
+    assert(is_full_shutdown_requested(100ULL, 0ULL));            /* SHUTDOWN_ON_GOING */
+    assert(is_full_shutdown_requested(1000ULL, 0x100ULL));       /* TURN_OFF_REQUEST */
+    assert(is_full_shutdown_requested(1000ULL, 0x200ULL));       /* REBOOT_REQUEST */
+    static const char *const q_needles[] = { "ftpsrv", "wheelpad" };
+    static const char *const q_excludes[] = { "wheelpad" };
+    pid_t q_pids[4] = {0};
+    size_t q_cnt = vmch_proc_collect_matching(q_needles, 2, q_excludes, 1, q_pids, 4);
+    assert(q_cnt == 1 && q_pids[0] == 4242);
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -397,7 +413,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.11"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.12"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

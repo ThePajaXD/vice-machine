@@ -56,6 +56,14 @@
 #define VMCH_RETRY_BACKOFF_US 1500000
 #define VMCH_LOG_PATH VMCH_DATA_DIR "/last_run.log"
 #define VMCH_ACTION_LOG_PATH VMCH_DATA_DIR "/last_action.log"
+#define VMCH_SHUTDOWN_LOG_PATH VMCH_DATA_DIR "/last_shutdown.log"
+#define VMCH_SYS_STATE_FLAG_NAME "SceSystemStateMgrInfo"
+#define VMCH_SYS_STATUS_FLAG_NAME "SceSystemStateMgrStatus"
+#define VMCH_SYS_STATE_SHUTDOWN_ON_GOING 100ULL
+#define VMCH_SYS_STATUS_TURN_OFF_REQUEST 0x100ULL
+#define VMCH_SYS_STATUS_REBOOT_REQUEST 0x200ULL
+#define VMCH_EVFLAG_WAITMODE_OR 2U
+#define VMCH_EVFLAG_ALL_BITS UINT64_MAX
 #define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
@@ -103,7 +111,13 @@ typedef struct {
     uint32_t user_id;
 } SceShellUIUtilLaunchByUriParam;
 
+typedef intptr_t vmch_evflag_t;
+
 extern int sceKernelGetAppInfo(pid_t pid, void *info);
+extern int sceKernelOpenEventFlag(vmch_evflag_t *ef, const char *name);
+extern int sceKernelPollEventFlag(vmch_evflag_t ef, uint64_t bit_pattern,
+                                  unsigned int wait_mode, uint64_t *result_pattern);
+extern int sceKernelCloseEventFlag(vmch_evflag_t ef);
 extern int sceKernelSendNotificationRequest(int device, notify_request_t *request,
                                             size_t size, int unused);
 extern int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
@@ -356,13 +370,128 @@ static void on_fan_term(int sig) {
     g_fan_stop = 1;
 }
 
-/* Lightweight self-deduplicating 15-second watchdog daemon that keeps /dev/icc_fan
- * locked at target_c on non-ViceFX profiles (e.g. QSSR / ViceTuner / Orbis OS with skip_hen).
- * Uses a single fork() (double-fork + waitpid triggers a PS5 kstuff KP on FW 13.60),
- * closes all inherited FDs (> 2), and handles SIGTERM/SIGINT cleanly on shutdown/reboot. */
-static void start_fan_watchdog(int target_c) {
-    if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
+/* Only SHUTDOWN_ON_GOING (100) and explicit TURN_OFF (0x100) / REBOOT (0x200)
+ * identify full power-off or reboot. Excludes Rest Mode (0x400 / 300 / 500) and
+ * ShellUI's generic 0x200000 bit (also set on Rest Mode entry). */
+static int is_full_shutdown_requested(uint64_t state, uint64_t status) {
+    return state == VMCH_SYS_STATE_SHUTDOWN_ON_GOING ||
+           (status & (VMCH_SYS_STATUS_TURN_OFF_REQUEST |
+                      VMCH_SYS_STATUS_REBOOT_REQUEST)) != 0ULL;
+}
+
+static pid_t read_pid_file_simple(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    char buf[64] = {0};
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    long val = 0;
+    if (sscanf(buf, "%ld", &val) == 1 && val > 1)
+        return (pid_t)val;
+    return -1;
+}
+
+static void add_unique_pid(pid_t *arr, size_t *count, size_t cap, pid_t pid) {
+    if (!arr || !count || pid <= 1 || pid == getpid())
         return;
+    for (size_t i = 0; i < *count; i++) {
+        if (arr[i] == pid)
+            return;
+    }
+    if (*count < cap)
+        arr[(*count)++] = pid;
+}
+
+static int stop_pid_group(const pid_t *pids, size_t count, int wait_ms,
+                          int *out_term, int *out_kill) {
+    int termed = 0, killed = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (kill(pids[i], SIGTERM) == 0)
+            termed++;
+    }
+    if (termed > 0 && wait_ms > 0) {
+        uint64_t deadline = mono_ms() + (uint64_t)wait_ms;
+        while (mono_ms() < deadline) {
+            int alive = 0;
+            for (size_t i = 0; i < count; i++) {
+                if (kill(pids[i], 0) == 0) {
+                    alive = 1;
+                    break;
+                }
+            }
+            if (!alive)
+                break;
+            usleep(50000);
+        }
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (kill(pids[i], 0) == 0) {
+            if (kill(pids[i], SIGKILL) == 0)
+                killed++;
+        }
+    }
+    if (out_term) *out_term += termed;
+    if (out_kill) *out_kill += killed;
+    return termed + killed;
+}
+
+/* Event-driven graceful shutdown teardown: releases GPU BAR 0xe0600000 (vrr-on)
+ * FIRST via SIGTERM so baseline VRR is restored before Orbis powers down DCN 2.0,
+ * then stops non-kstuff homebrew daemons (SIGTERM -> 400ms -> SIGKILL fallback),
+ * writes an fsynced audit log, and flushes SSD buffers via sync(). Never touches
+ * kstuff or Orbis OS processes. */
+static void quiesce_daemons_for_shutdown(uint64_t state, uint64_t status) {
+    uint64_t t0 = mono_ms();
+    static const char *const k_excludes[] = { "kstuff", "sceshell", "scesyscore", "vmch_fan" };
+
+    /* Phase 1: stop vrr-on / vrr-lfcd first (releases GPU BAR 0xe0600000 DMAP) */
+    static const char *const k_vrr_names[] = { "vrr-on", "vrr-lfc", "lfcd" };
+    pid_t vrr_pids[8];
+    size_t vrr_n = vmch_proc_collect_matching(k_vrr_names, sizeof(k_vrr_names) / sizeof(k_vrr_names[0]),
+                                              k_excludes, sizeof(k_excludes) / sizeof(k_excludes[0]),
+                                              vrr_pids, sizeof(vrr_pids) / sizeof(vrr_pids[0]));
+    add_unique_pid(vrr_pids, &vrr_n, sizeof(vrr_pids) / sizeof(vrr_pids[0]),
+                   read_pid_file_simple("/data/vrr-lfcd.pid"));
+    int vrr_term = 0, vrr_kill = 0;
+    stop_pid_group(vrr_pids, vrr_n, 600, &vrr_term, &vrr_kill);
+
+    /* Phase 2: stop memory/game/network homebrew daemons cleanly (leave kstuff alone) */
+    static const char *const k_daemon_names[] = {
+        "vi.qssr", "qssr", "leonida", "vicefx", "mvfg", "vicetuner",
+        "wheelpad", "pldmgr", "ftpsrv", "klogsrv", "ps5debug"
+    };
+    pid_t d_pids[32];
+    size_t d_n = vmch_proc_collect_matching(k_daemon_names, sizeof(k_daemon_names) / sizeof(k_daemon_names[0]),
+                                            k_excludes, sizeof(k_excludes) / sizeof(k_excludes[0]),
+                                            d_pids, sizeof(d_pids) / sizeof(d_pids[0]));
+    add_unique_pid(d_pids, &d_n, sizeof(d_pids) / sizeof(d_pids[0]),
+                   read_pid_file_simple("/data/viceFx/ps5-fg-auto.pid"));
+    int d_term = 0, d_kill = 0;
+    stop_pid_group(d_pids, d_n, 400, &d_term, &d_kill);
+
+    FILE *sf = fopen(VMCH_SHUTDOWN_LOG_PATH, "wb");
+    if (sf) {
+        fprintf(sf,
+                "shutdown_supervisor version=%s state=%llu status=0x%llx vrr=%d/%d daemons=%d/%d dt=%llums\n",
+                VMCH_VERSION, (unsigned long long)state, (unsigned long long)status,
+                vrr_term, vrr_kill, d_term, d_kill, (unsigned long long)(mono_ms() - t0));
+        fflush(sf);
+        fsync(fileno(sf));
+        fclose(sf);
+    }
+    sync();
+}
+
+/* Lightweight self-deduplicating supervisor daemon (single fork() — double-fork
+ * + waitpid triggers a PS5 kstuff KP on FW 13.60):
+ * - Polls Orbis OS SceSystemStateMgrInfo/SceSystemStateMgrStatus every 200 ms to
+ *   quiesce vrr-on (GPU BAR) + homebrew daemons & sync() BEFORE power-off/reboot.
+ * - When manage_fan != 0, also holds /dev/icc_fan at target_c every 15 s. */
+static void start_fan_watchdog(int target_c, int manage_fan) {
+    if (manage_fan && (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C))
+        manage_fan = 0;
 
     for (int i = 0; i < 4; i++) {
         pid_t old = vmch_proc_find_exact(VMCH_FAN_DAEMON_NAME);
@@ -412,17 +541,46 @@ static void start_fan_watchdog(int target_c) {
     signal(SIGTERM, on_fan_term);
     signal(SIGINT, on_fan_term);
 
-    int consec_fail = 0;
+    vmch_evflag_t ef_state = -1;
+    vmch_evflag_t ef_status = -1;
+    if (sceKernelOpenEventFlag(&ef_state, VMCH_SYS_STATE_FLAG_NAME) < 0)
+        ef_state = -1;
+    if (sceKernelOpenEventFlag(&ef_status, VMCH_SYS_STATUS_FLAG_NAME) < 0)
+        ef_status = -1;
+
+    int consec_fan_fail = 0;
+    uint64_t next_fan_ms = 0;
     while (!g_fan_stop) {
-        if (apply_fan_target_once(target_c, NULL, NULL) == 0) {
-            consec_fail = 0;
-        } else if (++consec_fail >= 3) {
+        uint64_t state_val = 0, status_val = 0;
+        if (ef_state >= 0) {
+            (void)sceKernelPollEventFlag(ef_state, VMCH_EVFLAG_ALL_BITS,
+                                         VMCH_EVFLAG_WAITMODE_OR, &state_val);
+        }
+        if (ef_status >= 0) {
+            (void)sceKernelPollEventFlag(ef_status, VMCH_EVFLAG_ALL_BITS,
+                                         VMCH_EVFLAG_WAITMODE_OR, &status_val);
+        }
+        if (is_full_shutdown_requested(state_val, status_val)) {
+            quiesce_daemons_for_shutdown(state_val, status_val);
             break;
         }
-        for (int s = 0; s < 15 && !g_fan_stop; s++) {
-            sleep(1);
+
+        uint64_t now = mono_ms();
+        if (manage_fan && now >= next_fan_ms) {
+            if (apply_fan_target_once(target_c, NULL, NULL) == 0) {
+                consec_fan_fail = 0;
+            } else if (++consec_fan_fail >= 3) {
+                manage_fan = 0;
+            }
+            next_fan_ms = now + 15000ULL;
         }
+        usleep(200000);
     }
+
+    if (ef_state >= 0)
+        (void)sceKernelCloseEventFlag(ef_state);
+    if (ef_status >= 0)
+        (void)sceKernelCloseEventFlag(ef_status);
     _exit(0);
 }
 
@@ -2874,13 +3032,18 @@ int main(void) {
             vmch_notify_err("Vice Machine: %d OK, %d omitidos/error (ver last_run.log)", ok_count, fail_count);
         }
 
-        if (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C &&
-            !has_vicefx && !launched_early && !fan_watchdog_started) {
-            int prev_c = -1, ver_c = -1;
-            int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
-            run_log("fan_target pre-launch target=%dC prev=%dC verified=%dC rc=%d watchdog=1",
-                    fan_target_c, prev_c, ver_c, frc);
-            start_fan_watchdog(fan_target_c);
+        if (!fan_watchdog_started) {
+            int manage_fan = (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C &&
+                              !has_vicefx && !launched_early);
+            if (manage_fan) {
+                int prev_c = -1, ver_c = -1;
+                int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);
+                run_log("fan_target pre-launch target=%dC prev=%dC verified=%dC rc=%d watchdog=1",
+                        fan_target_c, prev_c, ver_c, frc);
+            } else {
+                run_log("shutdown_supervisor start manage_fan=0 has_vicefx=%d", has_vicefx);
+            }
+            start_fan_watchdog(fan_target_c, manage_fan);
             fan_watchdog_started = 1;
         }
 
