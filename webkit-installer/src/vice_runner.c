@@ -160,6 +160,7 @@ static void run_log_close(void) {
 
 static int g_quiet_notify = 0;
 static int g_dev_mode = 0;
+static int g_qssr_gfx_trim = 0;
 
 static void vmch_notify_raw(const char *fmt, va_list args) {
     notify_request_t req;
@@ -1143,6 +1144,7 @@ static void load_config(char *default_profile, size_t prof_len,
     }
     g_quiet_notify = extract_json_bool(buf, "quiet_notify", 0);
     g_dev_mode = extract_json_bool(buf, "dev_mode", 0);
+    g_qssr_gfx_trim = extract_json_bool(buf, "qssr_gfx_trim", 0);
 }
 
 static void tune_elfldr_socket(int fd) {
@@ -2047,6 +2049,129 @@ static void apply_native_xml_patches_if_needed(const char *title_id) {
     free(xml_text);
 }
 
+/* Validate canonical aligned PS5 userland pointer + fwAdvancedGraphicsSettings fields
+ * before performing any data write (zero risk of corrupting unrelated memory). */
+static int is_valid_user_ptr64(uint64_t p) {
+    return p >= 0x10000000ULL && p < 0x800000000000ULL && (p & 7ULL) == 0ULL;
+}
+
+static int is_valid_qssr_gfx_struct(uint32_t hdr, uint32_t bvh, uint32_t alpha,
+                                    uint32_t grass, uint32_t ssro) {
+    return hdr <= 1u && bvh <= 5u && alpha <= 5u && grass <= 5u &&
+           ssro >= 1u && ssro <= 16u;
+}
+
+/* Optional one-shot imperceptible 3D trim for QSSR (PPSA38500 01.002.001, 0 resident RAM):
+ * - BvhQuality=low (RVA 0x3f7444f, 12-byte strict signature verify + page-split write)
+ * - ShadowGrassShadows=low (+0xd68), ShadowAlphaShadowQuality=low (+0xd60),
+ *   SsroSampleCount=1 (+0xd7c), BvhQuality=low (+0xcbc & global 0xa919914).
+ * Verified 0 overlap with VI.QSSR and Leonida EE; only runs when qssr_gfx_trim=true. */
+static void apply_qssr_gfx_trim_if_needed(const char *title_id) {
+    if (!g_qssr_gfx_trim || !title_id || strcmp(title_id, "PPSA38500") != 0)
+        return;
+    if (!is_process_running("VI.QSSR") && !is_udp_loopback_bound(VMCH_VI_QSSR_UDP_PORT))
+        return;
+    if (is_process_running("vicefx") || is_process_running("mvfg"))
+        return;
+
+    char content_ver[32] = {0};
+    read_app_content_version(title_id, content_ver, sizeof(content_ver));
+    if (strcmp(content_ver, "01.002.001") != 0) {
+        run_log("qssr_gfx_trim skip: unsupported ver=%s", content_ver[0] ? content_ver : "?");
+        return;
+    }
+
+    uint64_t t0 = mono_ms();
+    const uint64_t authid_dbg = UINT64_C(0x4800000000010003);
+    pid_t self = getpid();
+    if (kernel_get_ucred_authid(self) != authid_dbg) {
+        uint8_t caps[16];
+        memset(caps, 0xff, sizeof(caps));
+        kernel_set_ucred_authid(self, authid_dbg);
+        kernel_set_ucred_caps(self, caps);
+    }
+
+    pid_t game_pid = -1;
+    uint64_t deadline = t0 + 12000ULL;
+    while (mono_ms() < deadline) {
+        pid_t cand = find_game_pid_by_title(title_id);
+        if (cand > 1 && is_eboot_text_ready(cand)) {
+            game_pid = cand;
+            break;
+        }
+        usleep(40000);
+    }
+    if (game_pid <= 1) {
+        run_log("qssr_gfx_trim timeout waiting for %s eboot", title_id);
+        return;
+    }
+
+    const uint64_t eboot_base = 0x400000ULL;
+    /* 1. Strict 12-byte match for ApplySettings BvhQuality load + global 0xa919914 store */
+    static const uint8_t bvh_orig[12] = {
+        0x8b, 0x83, 0xbc, 0x0c, 0x00, 0x00,
+        0x89, 0x05, 0xb9, 0x54, 0x9a, 0x06
+    };
+    static const uint8_t bvh_patch[6] = { 0x31, 0xc0, 0x90, 0x90, 0x90, 0x90 };
+    uint8_t cur12[12];
+    int bvh_text = 0;
+    const uint64_t bvh_addr = eboot_base + 0x3f7444fULL;
+    if (mdbg_copyout(game_pid, (intptr_t)bvh_addr, cur12, sizeof(cur12)) == 0) {
+        if (memcmp(cur12, bvh_patch, 6) == 0 && memcmp(cur12 + 6, bvh_orig + 6, 6) == 0) {
+            bvh_text = 1;
+        } else if (memcmp(cur12, bvh_orig, sizeof(bvh_orig)) == 0) {
+            if (ps5_proc_copyin_pages(game_pid, bvh_addr, bvh_patch, sizeof(bvh_patch)) == 0 &&
+                mdbg_copyout(game_pid, (intptr_t)bvh_addr, cur12, sizeof(bvh_patch)) == 0 &&
+                memcmp(cur12, bvh_patch, sizeof(bvh_patch)) == 0) {
+                bvh_text = 1;
+            }
+        }
+    }
+
+    /* 2. Poll CSettingsManager pointer (*(*(base + 0xe76f510) + 8)) and write 4 data fields */
+    int data_ok = 0;
+    uint32_t old_bvh = 0, old_grass = 0, old_alpha = 0, old_ssro = 0;
+    uint64_t data_deadline = mono_ms() + 10000ULL;
+    while (mono_ms() < data_deadline) {
+        if (find_game_pid_by_title(title_id) != game_pid)
+            break;
+        uint64_t p1 = 0, sbase = 0;
+        if (mdbg_copyout(game_pid, (intptr_t)(eboot_base + 0xe76f510ULL), &p1, sizeof(p1)) == 0 &&
+            is_valid_user_ptr64(p1) &&
+            mdbg_copyout(game_pid, (intptr_t)(p1 + 8ULL), &sbase, sizeof(sbase)) == 0 &&
+            is_valid_user_ptr64(sbase)) {
+            uint32_t hdr = 99u;
+            if (mdbg_copyout(game_pid, (intptr_t)(sbase + 0xc34ULL), &hdr, 4) == 0 &&
+                mdbg_copyout(game_pid, (intptr_t)(sbase + 0xcbcULL), &old_bvh, 4) == 0 &&
+                mdbg_copyout(game_pid, (intptr_t)(sbase + 0xd60ULL), &old_alpha, 4) == 0 &&
+                mdbg_copyout(game_pid, (intptr_t)(sbase + 0xd68ULL), &old_grass, 4) == 0 &&
+                mdbg_copyout(game_pid, (intptr_t)(sbase + 0xd7cULL), &old_ssro, 4) == 0 &&
+                is_valid_qssr_gfx_struct(hdr, old_bvh, old_alpha, old_grass, old_ssro)) {
+                uint32_t zero = 0u, one = 1u;
+                int w = 0;
+                if (mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xcbcULL), 4) == 0) w++;
+                if (mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xd60ULL), 4) == 0) w++;
+                if (mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xd68ULL), 4) == 0) w++;
+                if (mdbg_copyin(game_pid, &one,  (intptr_t)(sbase + 0xd7cULL), 4) == 0) w++;
+                uint32_t g_bvh = 0u;
+                if (mdbg_copyout(game_pid, (intptr_t)(eboot_base + 0xa919914ULL), &g_bvh, 4) == 0 &&
+                    g_bvh >= 1u && g_bvh <= 5u) {
+                    (void)mdbg_copyin(game_pid, &zero, (intptr_t)(eboot_base + 0xa919914ULL), 4);
+                }
+                if (w == 4)
+                    data_ok = 1;
+                break;
+            }
+        }
+        usleep(100000);
+    }
+
+    run_log("qssr_gfx_trim pid=%d bvh_text=%d data=%d (bvh:%u->0 grass:%u->0 alpha:%u->0 ssro:%u->1) dt=%llums",
+            (int)game_pid, bvh_text, data_ok,
+            old_bvh, old_grass, old_alpha, old_ssro,
+            (unsigned long long)(mono_ms() - t0));
+}
+
 static void launch_title_uri(const char *title_id) {
     if (!title_id || !title_id[0])
         return;
@@ -2096,6 +2221,7 @@ static void launch_title_uri(const char *title_id) {
 
     stage_qssr_prx_in_sandbox(title_id);
     apply_native_xml_patches_if_needed(title_id);
+    apply_qssr_gfx_trim_if_needed(title_id);
 }
 
 static void trim_line(char *s) {

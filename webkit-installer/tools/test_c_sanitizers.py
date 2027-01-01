@@ -370,6 +370,16 @@ int main(void) {
     free(le_clean);
     unlink(le_tmp);
 
+    /* 11. QSSR 3D gfx trim pointer & struct sanity guards */
+    assert(is_valid_user_ptr64(0x0000000200400000ULL));
+    assert(!is_valid_user_ptr64(0ULL));
+    assert(!is_valid_user_ptr64(0x0000000200400004ULL));
+    assert(!is_valid_user_ptr64(0xffff800000000000ULL));
+    assert(is_valid_qssr_gfx_struct(1, 2, 1, 1, 2));
+    assert(!is_valid_qssr_gfx_struct(2, 0, 0, 0, 2));
+    assert(!is_valid_qssr_gfx_struct(1, 6, 0, 0, 2));
+    assert(!is_valid_qssr_gfx_struct(1, 0, 0, 0, 0));
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -387,7 +397,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.10"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.11"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

@@ -8,5 +8,6 @@
   "skip_hen": false,
   "quiet_notify": false,
   "dev_mode": false,
+  "qssr_gfx_trim": false,
   "data_dir": "/data/vice_machine"
 }

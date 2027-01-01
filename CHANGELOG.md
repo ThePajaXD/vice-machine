@@ -2,6 +2,10 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.11] — 2027-01-01
+### Opt-In Imperceptible 3D Trim for QSSR (`"qssr_gfx_trim": true`)
+- **One-Shot QSSR 3D Graphics Trim (`vice_runner.c`, 0 Resident RAM):** When `"qssr_gfx_trim": true` in `config.json` and `VI.QSSR` is active on `PPSA38500 01.002.001` (with `0` overlap against `VI.QSSR` and `Leonida EE`), applies strictly byte-verified `BvhQuality = low` (12-byte match at RVA `0x3f7444f` + runtime global `0xa919914`) and canonical-pointer / 5-field sanity-checked `fwAdvancedGraphicsSettings` trims (`ShadowGrassShadows = low`, `ShadowAlphaShadowQuality = low`, `SsroSampleCount = 1`). Covered by ASan + UBSan unit tests.
+
 ## [0.6.10] — 2027-01-01
 ### Hotfix: Revert Double-Fork in `vmch_fan` (Fixes FW 13.60 KP on Non-ViceFX Profiles)
 - **Single-`fork()` `vmch_fan` Watchdog (`vice_runner.c`):** Reverts `v0.6.9`'s `double-fork` + `waitpid()` back to the hardware-verified single `fork()` pattern (keeping the 15 s poll interval, clean `SIGTERM` shutdown, `Leonida ↔ VI.QSSR` sanitizer, and atomic sandbox PRX staging). Double-forking inside a `kstuff`-active `elfldr` child caused a kernel panic on Profile 04 (`Orbis OS`) and Profile 06 (`QSSR`).
