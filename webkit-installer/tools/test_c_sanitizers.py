@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Host ASan + UBSan unit tests for Vice Machine C parsers, guards, and SHA-256."""
+
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC_DIR = ROOT / "src"
+INC_DIR = ROOT / "include"
+
+FETCHER_TEST_C = r"""
+#include <assert.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+void installer_log(const char *fmt, ...) { (void)fmt; }
+int sceNetInit(void) { return 0; }
+int sceNetPoolCreate(const char *n, int s, int f) { (void)n; (void)s; (void)f; return -1; }
+int sceNetPoolDestroy(int id) { (void)id; return 0; }
+int sceSslInit(size_t s) { (void)s; return -1; }
+int sceSslTerm(int id) { (void)id; return 0; }
+int sceHttp2Init(int a, int b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; return -1; }
+int sceHttp2Term(int id) { (void)id; return 0; }
+int sceHttp2CreateTemplate(int a, const char *b, int c, int d) { (void)a; (void)b; (void)c; (void)d; return -1; }
+int sceHttp2DeleteTemplate(int id) { (void)id; return 0; }
+int sceHttp2SetAutoRedirect(int a, int b) { (void)a; (void)b; return 0; }
+int sceHttp2SetConnectTimeOut(int a, uint32_t b) { (void)a; (void)b; return 0; }
+int sceHttp2SetRecvTimeOut(int a, uint32_t b) { (void)a; (void)b; return 0; }
+int sceHttp2SslDisableOption(int a, uint32_t b) { (void)a; (void)b; return 0; }
+int sceHttp2CreateRequestWithURL(int a, const char *b, const char *c, uint64_t d) { (void)a; (void)b; (void)c; (void)d; return -1; }
+int sceHttp2DeleteRequest(int id) { (void)id; return 0; }
+int sceHttp2SendRequest(int a, const void *b, size_t c) { (void)a; (void)b; (void)c; return -1; }
+int sceHttp2GetStatusCode(int a, int *b) { (void)a; (void)b; return -1; }
+int sceHttp2ReadData(int a, void *b, size_t c) { (void)a; (void)b; (void)c; return -1; }
+
+#include "payload_fetcher.c"
+
+int main(void) {
+    /* 1. FIPS 180-4 SHA-256 vectors (empty, short, 56-byte boundary, multi-block) */
+    const char *inputs[4] = {
+        "",
+        "abc",
+        "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+        "The quick brown fox jumps over the lazy dog"
+    };
+    const char *expected[4] = {
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+    };
+    for (int i = 0; i < 4; i++) {
+        VmchSha256 ctx;
+        char hex[65];
+        sha256_init(&ctx);
+        sha256_update(&ctx, (const uint8_t *)inputs[i], strlen(inputs[i]));
+        sha256_final_hex(&ctx, hex);
+        assert(is_valid_sha256_hex(hex));
+        assert(strcmp(hex, expected[i]) == 0);
+    }
+    assert(!is_valid_sha256_hex(""));
+    assert(!is_valid_sha256_hex("deadbeef"));
+    assert(!is_valid_sha256_hex("g000000000000000000000000000000000000000000000000000000000000000"));
+
+    /* 2. Safe filename & stem matching (incl. wheelpad & backup rejection) */
+    assert(is_safe_name_local("wheelpad.elf"));
+    assert(!is_safe_name_local("../evil.elf"));
+    assert(!is_safe_name_local("a/b.elf"));
+    assert(stem_matches_local("wheelpad.elf", "wheelpad-ffb.elf"));
+    assert(stem_matches_local("kstuff.elf", "kstuff-14xx.elf"));
+    assert(stem_matches_local("ps5-vicefx.elf", "vicefx_1.1.2.elf"));
+    assert(!stem_matches_local("ps5-vicefx.elf", "ps5-vicefx-1.1.2.orig.elf"));
+    assert(!stem_matches_local("ps5-vicefx.elf", "ps5-vicefx.bak.elf"));
+
+    /* 3. JSON field parser resists keys inside string values & escaped quotes */
+    const char *obj = "{\"note\":\"mentions \\\"url\\\" here\",\"name\":\"wheelpad.elf\",\"url\":\"https://example.com/a.elf\",\"sha256\":\"15fe3cf9abc001800f4cdfdc81949c99755741b1ff8829f580fba1219eedb8ce\"}";
+    char out[128];
+    assert(parse_json_field_in_range(obj, obj + strlen(obj), "url", out, sizeof(out)));
+    assert(strcmp(out, "https://example.com/a.elf") == 0);
+    assert(parse_json_field_in_range(obj, obj + strlen(obj), "sha256", out, sizeof(out)));
+    assert(is_valid_sha256_hex(out));
+
+    printf("PASS payload_fetcher ASan+UBSan unit tests\n");
+    return 0;
+}
+"""
+
+RUNNER_TEST_C = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define main vmch_runner_main
+#include "vice_runner.c"
+#undef main
+
+int sysctl(const int *a, unsigned int b, void *c, size_t *d, const void *e, size_t f) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+    return -1;
+}
+intptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym) { (void)pid; (void)handle; (void)sym; return 0; }
+uint32_t kernel_get_fw_version(void) { return 0x13600007u; }
+int sceKernelSendNotificationRequest(int a, notify_request_t *b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+int sceKernelLoadStartModule(const char *a, size_t b, const void *c, uint32_t d, const void *e, int *f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return -1; }
+int sceUserServiceInitialize(void *a) { (void)a; return 0; }
+int sceUserServiceGetForegroundUser(int *a) { (void)a; return -1; }
+int sceUserServiceGetInitialUser(int *a) { (void)a; return -1; }
+int sceLncUtilInitialize(void) { return 0; }
+int sceLncUtilTerminate(void) { return 0; }
+uint32_t sceLncUtilLaunchApp(const char *a, const char *b[], LncAppParam *c) { (void)a; (void)b; (void)c; return 0; }
+int sceLncUtilGetAppIdOfRunningBigApp(void) { return -1; }
+int sceSystemServiceGetAppIdOfRunningBigApp(void) { return -1; }
+int sceSystemServiceKillApp(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+
+int main(void) {
+    /* 1. Firmware BCD decoding & @if-fw directive parser */
+    assert(get_fw_decimal() == 1360);
+    int match = 0;
+    char elf[64] = {0};
+    assert(parse_if_fw_directive("# @if-fw <=13.60 kstuff.elf", 1360, &match, elf, sizeof(elf)));
+    assert(match == 1 && strcmp(elf, "kstuff.elf") == 0);
+    assert(parse_if_fw_directive("# @if-fw >=14.00 kstuff-14xx.elf", 1360, &match, elf, sizeof(elf)));
+    assert(match == 0 && elf[0] == '\0');
+    assert(parse_if_fw_directive("# @if-fw >=14.00 kstuff-14xx.elf", 1442, &match, elf, sizeof(elf)));
+    assert(match == 1 && strcmp(elf, "kstuff-14xx.elf") == 0);
+
+    /* 2. kstuff/HEN classification & strict path whitelist */
+    assert(is_kstuff_name("kstuff.elf"));
+    assert(is_kstuff_name("kstuff-14xx.elf"));
+    assert(is_kstuff_name("KSTUFF_ng.ELF"));
+    assert(!is_kstuff_name("kstuff.txt"));
+    assert(is_hen_elf("OnionHEN.elf"));
+    assert(is_hen_elf("onionHEN_v1.1.0.elf"));
+    assert(is_safe_flag_path("/data/viceFx/ps5-fg-gens0"));
+    assert(is_safe_flag_path("/data/vicetuner/flag"));
+    assert(is_safe_flag_path("/data/vice_machine/ok"));
+    assert(!is_safe_flag_path("/data/ps5_autoloader/autoload.txt"));
+    assert(!is_safe_flag_path("/data/viceFx/../ps5_autoloader"));
+    assert(!is_safe_flag_path("/data/viceFx/sub/nested"));
+    assert(is_safe_title_id("PPSA38500"));
+    assert(!is_safe_title_id("../bad"));
+
+    /* 3. ViceFX status token & KV parser */
+    assert(has_vfx_v1_token("v=1 fg=0 base=4450 ups=fsr4"));
+    assert(!has_vfx_v1_token("rev=1 fg=0 base=4450"));
+    int base_val = 0;
+    char ups[24] = {0};
+    assert(parse_vfx_status_kv("v=1 fg=0 base=4450 out=4450 ups=fsr4 rin=1920x1080", &base_val, ups, sizeof(ups)));
+    assert(base_val == 4450 && strcmp(ups, "fsr4") == 0);
+
+    /* 4. Hardened JSON helpers */
+    const char *cfg = "{\"note\":\"ignore \\\"fan_target_c\\\" in text\",\"default_profile\":\"01_vicefx_fsr4_lite.txt\",\"fan_target_c\":70,\"neg\":-5,\"skip_hen\":false}";
+    char s[64] = {0};
+    assert(extract_json_string(cfg, "default_profile", s, sizeof(s)) && strcmp(s, "01_vicefx_fsr4_lite.txt") == 0);
+    assert(extract_json_int(cfg, "fan_target_c", 0) == 70);
+    assert(extract_json_int(cfg, "neg", 0) == -5);
+    assert(extract_json_bool(cfg, "skip_hen", 1) == 0);
+
+    printf("PASS vice_runner ASan+UBSan unit tests\n");
+    return 0;
+}
+"""
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        (tmp_path / "sys").mkdir()
+        (tmp_path / "ps5").mkdir()
+        (tmp_path / "installer_support.h").write_text(
+            "#pragma once\ntypedef struct { char message[1024]; } notify_request_t;\n"
+            "void installer_log(const char *fmt, ...);\n",
+            encoding="utf-8",
+        )
+        (tmp_path / "vicemachine_version.h").write_text(
+            '#pragma once\n#define VMCH_FULL_VERSION "0.5.8"\n#define VMCH_BUILD_TIME "test"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "sys" / "sysctl.h").write_text(
+            "#pragma once\n#include <stddef.h>\n"
+            "int sysctl(const int *, unsigned int, void *, size_t *, const void *, size_t);\n",
+            encoding="utf-8",
+        )
+        (tmp_path / "ps5" / "kernel.h").write_text(
+            "#pragma once\n#include <stdint.h>\n"
+            "intptr_t kernel_dynlib_dlsym(int, uint32_t, const char *);\n"
+            "uint32_t kernel_get_fw_version(void);\n",
+            encoding="utf-8",
+        )
+
+        cc_flags = [
+            "cc", "-O1", "-g", "-fno-omit-frame-pointer",
+            "-fsanitize=address,undefined",
+            "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+            f"-I{INC_DIR}", f"-I{SRC_DIR}", f"-I{tmp_path}",
+        ]
+
+        for name, code in (("test_fetcher", FETCHER_TEST_C), ("test_runner", RUNNER_TEST_C)):
+            c_file = tmp_path / f"{name}.c"
+            bin_file = tmp_path / name
+            c_file.write_text(code, encoding="utf-8")
+            subprocess.check_call(cc_flags + [str(c_file), "-o", str(bin_file)])
+            subprocess.check_call([str(bin_file)])
+
+    print("All Vice Machine C ASan+UBSan tests passed!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

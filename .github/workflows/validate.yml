@@ -120,8 +120,9 @@ jobs:
           done
           rm -rf "$STUBS"
 
-      - name: Run WebKit isolation & vice-sync test suites
+      - name: Run WebKit isolation, C ASan+UBSan & vice-sync test suites
         run: |
           python3 webkit-installer/tools/test_build.py
+          python3 webkit-installer/tools/test_c_sanitizers.py
           python3 tools/test_vice_sync.py
           python3 tools/vice-sync --list-presets
