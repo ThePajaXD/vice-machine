@@ -86,6 +86,9 @@ static const PayloadSource k_default_sources[] = {
     { "VI.QSSR.elf",
       "https://github.com/Clippy95/VI.QSSR/releases/download/b12/VI.QSSR.elf",
       "fbcb1f8e3ba0e25fd12bd87abbd3c33448cd9248eaf557f1b90c16eefe58962c" },
+    { "klogsrv.elf",
+      "https://github.com/ps5-payload-dev/klogsrv/releases/download/v0.9/klogsrv-ps5.elf",
+      "e828ec144231f81547cb58bc7d2c396fa984be0c2295f31364b58017816dcceb" },
 };
 
 /* Minimal clean-room FIPS 180-4 SHA-256 for streaming payload integrity verification. */
@@ -266,6 +269,7 @@ static int stem_matches_local(const char *wanted, const char *cand) {
     else if (str_istarts_local(wanted, "pldmgr")) stem = "pldmgr";
     else if (str_istarts_local(wanted, "wheelpad")) stem = "wheelpad";
     else if (str_istarts_local(wanted, "vi.qssr")) stem = "vi.qssr";
+    else if (str_istarts_local(wanted, "klogsrv")) stem = "klogsrv";
     else if (str_istarts_local(wanted, "leonidaloader")) stem = "leonidaloader";
 
     if (stem) {

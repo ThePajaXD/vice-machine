@@ -60,6 +60,7 @@
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
 #define VMCH_PS5DEBUG_PORT 744
+#define VMCH_KLOG_PORT 3232
 #define VMCH_FAN_DEVICE "/dev/icc_fan"
 #define VMCH_FAN_OPEN_FLAGS 0x10002
 #define VMCH_FAN_GET_AUTOSERVO 0xC01C8F08UL
@@ -2506,8 +2507,24 @@ int main(void) {
             ok_count, fail_count, skip_count, aborted, post_aborted, no_auto_launch, g_dev_mode);
 
     if (!aborted) {
-        /* Optional dev_mode (config.json): auto-load pldmgr.elf before game launch
-         * so clean production profiles (dev_mode=false) stay zero-bloat. */
+        /* Optional dev_mode (config.json): auto-load klogsrv.elf (:3232) & pldmgr.elf (:8084)
+         * before game launch so clean production profiles (dev_mode=false) stay zero-bloat. */
+        if (g_dev_mode && !tcp_port_open(VMCH_KLOG_PORT) && !is_process_running("klogsrv")) {
+            char kl_path[448], kl_name[128];
+            int kl_fb = 0;
+            if (resolve_payload_path("klogsrv.elf", kl_path, sizeof(kl_path),
+                                     kl_name, sizeof(kl_name), &kl_fb)) {
+                size_t sent_b = 0;
+                int s_err = 0;
+                int krc = send_elf_file(kl_path, 2, &sent_b, &s_err);
+                run_log("dev_mode auto-klogsrv elf=%s rc=%d bytes=%zu errno=%d",
+                        kl_name, krc, sent_b, s_err);
+                if (krc == 0) {
+                    ok_count++;
+                    usleep(300000);
+                }
+            }
+        }
         if (g_dev_mode && !pldmgr_sent && !is_process_running("pldmgr")) {
             char pm_path[448], pm_name[128];
             int pm_fb = 0;

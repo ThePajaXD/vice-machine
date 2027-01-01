@@ -675,6 +675,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Audit PS5 payloads, FW 13.60 sacred delays, pldmgr slot, ViceFX & VRR health")
     p.add_argument("--install-pldmgr", nargs="?", const="latest", metavar="TAG_OR_PATH",
                    help="Download (latest or vX.Y.Z) or upload local .elf into PS5 pldmgr with SHA-256 read-back verify")
+    p.add_argument("--dev-mode", choices=("on", "off"),
+                   help="Toggle dev_mode (pldmgr + klogsrv + ps5debug-NG) in /data/vice_machine/config.json")
+    p.add_argument("--klog", nargs="?", const=3.0, type=float, metavar="SECONDS",
+                   help="Capture live PS5 kernel log from klogsrv (:3232) for N seconds (default 3s)")
     p.add_argument("--list-presets", action="store_true", help="List available opt-in presets and exit")
     p.add_argument("--dry-run", action="store_true", help="Validate and print plan without writing to PS5")
     return p
@@ -1240,7 +1244,7 @@ def main(argv=None) -> int:
         has_action = any((
             args.logs, args.status, args.doctor, args.rollback, args.apply_preset,
             args.payloads_dir, args.icon, args.overwrite_profiles, args.dry_run,
-            args.install_pldmgr is not None,
+            args.install_pldmgr is not None, args.dev_mode is not None, args.klog is not None,
         ))
         if not has_action:
             print(host)
@@ -1250,10 +1254,44 @@ def main(argv=None) -> int:
         print("Error: --host <PS5_IP> or --discover is required (or use --list-presets / --generate-manifest)", file=sys.stderr)
         return 2
 
+    if args.klog is not None:
+        save_cached_host(host)
+        duration = max(0.5, min(60.0, float(args.klog)))
+        chunks = []
+        try:
+            with socket.create_connection((host, 3232), timeout=3.0) as sock:
+                sock.settimeout(0.4)
+                deadline = datetime.datetime.now().timestamp() + duration
+                while datetime.datetime.now().timestamp() < deadline:
+                    try:
+                        data = sock.recv(8192)
+                        if not data:
+                            break
+                        chunks.append(data)
+                    except socket.timeout:
+                        continue
+        except OSError as exc:
+            print(f"Error connecting to klogsrv on {host}:3232 ({exc}). Enable --dev-mode on first.", file=sys.stderr)
+            return 1
+        out = b"".join(chunks).decode("utf-8", errors="replace")
+        print(out, end="" if out.endswith("\n") else "\n")
+        return 0
+
     client = FtpClient(host, args.port)
     client.connect()
     save_cached_host(host)
     try:
+        if args.dev_mode is not None:
+            remote_cfg = f"{REMOTE_BASE}/config.json"
+            raw = client.read_file(remote_cfg)
+            cfg = json.loads(raw.decode("utf-8")) if raw else {}
+            enabled = args.dev_mode == "on"
+            cfg["dev_mode"] = enabled
+            if not args.dry_run:
+                client.write_file(remote_cfg, (json.dumps(cfg, indent=2) + "\n").encode("utf-8"))
+            print(json.dumps({"host": host, "dry_run": args.dry_run, "dev_mode": enabled, "config": remote_cfg}, indent=2))
+            return 0
+
         if args.install_pldmgr is not None:
             result = install_pldmgr_payload(client, args.install_pldmgr, dry_run=args.dry_run)
             print(json.dumps(result, indent=2))

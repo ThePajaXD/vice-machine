@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.7] — 2027-01-01
+### Full Developer Mode (`klogsrv` + `--dev-mode on/off` + `--klog`)
+- **Pinned `klogsrv.elf` (`ps5-payload-dev/klogsrv v0.9`, `:3232`):** Added to `payload_sources.json` + `payload_fetcher.c` and auto-launched alongside `pldmgr.elf` & `ps5debug-NG.elf` ONLY when `"dev_mode": true` (clean daily profiles keep `dev_mode: false`).
+- **Companion CLI (`tools/vice-sync`):** Added `--dev-mode on|off` (1-command toggle in `/data/vice_machine/config.json`) and `--klog [SECONDS]` to capture live PS5 kernel logs over TCP `:3232`.
+
 ## [0.6.6] — 2027-01-01
 ### Clean-by-Default Launchers + Opt-In `dev_mode` & On-Demand `pldmgr`
 - **`"dev_mode": false` (`profiles/config.json`, `vice_runner.c`):** Keeps all gaming profiles ultra-clean in stable daily use (zero idle `pldmgr` / `ps5debug-NG`). Flipping `"dev_mode": true` automatically injects `pldmgr.elf` and `ps5debug-NG.elf` (safely after ViceFX settles on `0x8f6b000`) on any profile without editing profile files.

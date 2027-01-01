@@ -61,6 +61,12 @@
       "critical": false,
       "url": "https://github.com/Clippy95/VI.QSSR/releases/download/b12/VI.QSSR.elf",
       "sha256": "fbcb1f8e3ba0e25fd12bd87abbd3c33448cd9248eaf557f1b90c16eefe58962c"
+    },
+    {
+      "name": "klogsrv.elf",
+      "critical": false,
+      "url": "https://github.com/ps5-payload-dev/klogsrv/releases/download/v0.9/klogsrv-ps5.elf",
+      "sha256": "e828ec144231f81547cb58bc7d2c396fa984be0c2295f31364b58017816dcceb"
     }
   ]
 }
