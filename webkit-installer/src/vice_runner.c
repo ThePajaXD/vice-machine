@@ -33,6 +33,7 @@
 #include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -355,10 +356,10 @@ static void on_fan_term(int sig) {
     g_fan_stop = 1;
 }
 
-/* Lightweight self-deduplicating 5-second watchdog daemon that keeps /dev/icc_fan
- * locked at target_c on non-ViceFX profiles (e.g. ViceTuner / Orbis OS with skip_hen).
- * Closes all inherited FDs (> 2) and handles SIGTERM/SIGINT cleanly so Orbis OS
- * shutdown/reboot never stalls on /dev/icc_fan. */
+/* Lightweight self-deduplicating 15-second watchdog daemon that keeps /dev/icc_fan
+ * locked at target_c on non-ViceFX profiles (e.g. QSSR / ViceTuner / Orbis OS with skip_hen).
+ * Uses double-fork (zero zombie children), closes all inherited FDs (> 2), and handles
+ * SIGTERM/SIGINT cleanly so Orbis OS shutdown/reboot never stalls on /dev/icc_fan. */
 static void start_fan_watchdog(int target_c) {
     if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
         return;
@@ -379,15 +380,23 @@ static void start_fan_watchdog(int target_c) {
         fflush(g_log_fp);
 
     pid_t pid = fork();
-    if (pid != 0)
+    if (pid < 0)
         return;
+    if (pid > 0) {
+        (void)waitpid(pid, NULL, 0);
+        return;
+    }
+
+    setsid();
+    pid_t pid2 = fork();
+    if (pid2 != 0)
+        _exit(0);
 
     if (g_log_fp) {
         fclose(g_log_fp);
         g_log_fp = NULL;
     }
 
-    setsid();
     int devnull = open("/dev/null", O_RDWR);
     if (devnull >= 0) {
         dup2(devnull, 0);
@@ -418,7 +427,7 @@ static void start_fan_watchdog(int target_c) {
         } else if (++consec_fail >= 3) {
             break;
         }
-        for (int s = 0; s < 5 && !g_fan_stop; s++) {
+        for (int s = 0; s < 15 && !g_fan_stop; s++) {
             sleep(1);
         }
     }
@@ -1737,6 +1746,159 @@ static int is_udp_loopback_bound(uint16_t port) {
     return occupied;
 }
 
+static int str_ieq_n(const char *a, size_t alen, const char *b) {
+    if (!a || !b || strlen(b) != alen)
+        return 0;
+    for (size_t i = 0; i < alen; i++) {
+        if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i]))
+            return 0;
+    }
+    return 1;
+}
+
+static int is_qssr_leonida_conflict_key(const char *key, size_t key_len) {
+    static const char *const keys[] = {
+        "1080p",
+        "720p",
+        "PS5 preset on PS5 Pro with TAA",
+        "PS5 preset on PS5 Pro with PSSR",
+        "PSSR auto exposure",
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (str_ieq_n(key, key_len, keys[i]))
+            return 1;
+    }
+    return 0;
+}
+
+/* VI.QSSR skips activation (le_conflict) if Leonida Enhanced Edition has
+ * 1080p/720p or PS5 Pro preset overrides enabled in /data/leonida-ee/settings.txt.
+ * Reset any conflicting entries to 0 atomically (zero writes when already clean). */
+static int sanitize_leonida_settings_for_qssr(const char *settings_path) {
+    if (!settings_path || !settings_path[0])
+        return 0;
+    char *content = read_text_file_alloc(settings_path, 65536);
+    if (!content)
+        return 0;
+
+    size_t cap = strlen(content) + 256;
+    char *out = (char *)malloc(cap);
+    if (!out) {
+        free(content);
+        return -1;
+    }
+    size_t out_len = 0;
+    int fixed = 0;
+
+    const char *p = content;
+    while (*p) {
+        const char *eol = p;
+        while (*eol && *eol != '\n')
+            eol++;
+        size_t raw_len = (size_t)(eol - p);
+        int has_nl = (*eol == '\n');
+        int has_cr = (raw_len > 0 && p[raw_len - 1] == '\r');
+        size_t line_len = has_cr ? (raw_len - 1) : raw_len;
+
+        const char *trim = p;
+        while (trim < p + line_len && (*trim == ' ' || *trim == '\t'))
+            trim++;
+        const char *eq = NULL;
+        if (trim < p + line_len && *trim != '#') {
+            for (const char *q = trim; q < p + line_len; q++) {
+                if (*q == '=') {
+                    eq = q;
+                    break;
+                }
+            }
+        }
+
+        int rewrite = 0;
+        const char *key_start = trim;
+        size_t key_len = 0;
+        if (eq) {
+            const char *ke = eq;
+            while (ke > key_start && (ke[-1] == ' ' || ke[-1] == '\t'))
+                ke--;
+            key_len = (size_t)(ke - key_start);
+            if (is_qssr_leonida_conflict_key(key_start, key_len)) {
+                const char *vs = eq + 1;
+                while (vs < p + line_len && (*vs == ' ' || *vs == '\t'))
+                    vs++;
+                const char *ve = vs;
+                while (ve < p + line_len && *ve != ' ' && *ve != '\t' && *ve != '#')
+                    ve++;
+                size_t vlen = (size_t)(ve - vs);
+                if (vlen > 0 && !str_ieq_n(vs, vlen, "0") && !str_ieq_n(vs, vlen, "off")) {
+                    rewrite = 1;
+                    fixed++;
+                }
+            }
+        }
+
+        size_t need = (rewrite ? (key_len + 2) : line_len) + (size_t)has_cr + (size_t)has_nl + 1;
+        if (out_len + need > cap) {
+            size_t new_cap = (cap + need) * 2;
+            char *grown = (char *)realloc(out, new_cap);
+            if (!grown) {
+                free(out);
+                free(content);
+                return -1;
+            }
+            out = grown;
+            cap = new_cap;
+        }
+        if (rewrite) {
+            memcpy(out + out_len, key_start, key_len);
+            out_len += key_len;
+            out[out_len++] = '=';
+            out[out_len++] = '0';
+        } else if (line_len > 0) {
+            memcpy(out + out_len, p, line_len);
+            out_len += line_len;
+        }
+        if (has_cr)
+            out[out_len++] = '\r';
+        if (has_nl)
+            out[out_len++] = '\n';
+
+        p = has_nl ? (eol + 1) : eol;
+    }
+    out[out_len] = '\0';
+    free(content);
+
+    if (fixed == 0) {
+        free(out);
+        return 0;
+    }
+
+    char tmp_path[512];
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", settings_path);
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp_path)) {
+        free(out);
+        return -1;
+    }
+    FILE *f = fopen(tmp_path, "wb");
+    if (!f) {
+        free(out);
+        return -1;
+    }
+    int ok = (fwrite(out, 1, out_len, f) == out_len);
+    if (fclose(f) != 0)
+        ok = 0;
+    free(out);
+    if (!ok) {
+        unlink(tmp_path);
+        return -1;
+    }
+    chmod(tmp_path, 0666);
+    if (rename(tmp_path, settings_path) != 0) {
+        unlink(tmp_path);
+        return -1;
+    }
+    return fixed;
+}
+
 static void stage_qssr_prx_in_sandbox(const char *title_id) {
     if (!title_id || !is_safe_title_id(title_id))
         return;
@@ -1746,10 +1908,12 @@ static void stage_qssr_prx_in_sandbox(const char *title_id) {
     static const char *const rel_dirs[] = { "VI-QSSR", "QSSR" };
     const char *src_rel = NULL;
     char src_path[128] = {0};
+    struct stat src_st;
+    memset(&src_st, 0, sizeof(src_st));
     for (size_t i = 0; i < sizeof(rel_dirs) / sizeof(rel_dirs[0]); i++) {
         int sn = snprintf(src_path, sizeof(src_path), "/data/%s/libScePsmlMfsr2b.prx", rel_dirs[i]);
-        struct stat st;
-        if (sn > 0 && (size_t)sn < sizeof(src_path) && stat(src_path, &st) == 0 && st.st_size >= 64) {
+        if (sn > 0 && (size_t)sn < sizeof(src_path) &&
+            stat(src_path, &src_st) == 0 && src_st.st_size >= 64) {
             src_rel = rel_dirs[i];
             break;
         }
@@ -1776,7 +1940,7 @@ static void stage_qssr_prx_in_sandbox(const char *title_id) {
         return;
     }
 
-    char d1[128], d2[160], dst[224];
+    char d1[128], d2[160], dst[224], dst_tmp[256];
     int n1 = snprintf(d1, sizeof(d1), "%s/data", sb_root);
     int n2 = snprintf(d2, sizeof(d2), "%s/data/%s", sb_root, src_rel);
     int n3 = snprintf(dst, sizeof(dst), "%s/data/%s/libScePsmlMfsr2b.prx", sb_root, src_rel);
@@ -1784,10 +1948,24 @@ static void stage_qssr_prx_in_sandbox(const char *title_id) {
         n3 <= 0 || (size_t)n3 >= sizeof(dst)) {
         return;
     }
+    int n4 = snprintf(dst_tmp, sizeof(dst_tmp), "%s.tmp", dst);
+    if (n4 <= 0 || (size_t)n4 >= sizeof(dst_tmp))
+        return;
+
+    struct stat dst_st;
+    if (stat(dst, &dst_st) == 0 && dst_st.st_size == src_st.st_size) {
+        run_log("qssr_sandbox skip: already staged dst=%s bytes=%lld",
+                dst, (long long)dst_st.st_size);
+        return;
+    }
 
     mkdir(d1, 0755);
     mkdir(d2, 0755);
-    int rc = copy_file_stream(src_path, dst, 0755);
+    int rc = copy_file_stream(src_path, dst_tmp, 0755);
+    if (rc == 0 && rename(dst_tmp, dst) != 0) {
+        unlink(dst_tmp);
+        rc = -1;
+    }
     run_log("qssr_sandbox stage src=%s dst=%s rc=%d dt=%llums",
             src_path, dst, rc, (unsigned long long)(mono_ms() - t0));
 }
@@ -1901,6 +2079,13 @@ static void launch_title_uri(const char *title_id) {
     param.app_opt = 0;
     param.crash_report = 0;
     param.check_flag = 0;
+
+    if (is_process_running("VI.QSSR") || is_udp_loopback_bound(VMCH_VI_QSSR_UDP_PORT)) {
+        int sfixed = sanitize_leonida_settings_for_qssr("/data/leonida-ee/settings.txt");
+        if (sfixed != 0) {
+            run_log("qssr_leonida sanitize rc=%d", sfixed);
+        }
+    }
 
     uint64_t t1 = mono_ms();
     int init_rc = sceLncUtilInitialize();

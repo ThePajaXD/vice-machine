@@ -343,6 +343,33 @@ int main(void) {
     assert(ps5_proc_copyin_pages(4242, 0x00400ff0ULL, cross_buf, sizeof(cross_buf)) == 0);
     assert(g_kcopyin_calls == 2 && g_kcopyin_total == sizeof(cross_buf));
 
+    /* 10. sanitize_leonida_settings_for_qssr clears conflicting Leonida keys atomically */
+    char le_tmp[] = "/tmp/vmch_le_test_XXXXXX";
+    int le_fd = mkstemp(le_tmp);
+    assert(le_fd >= 0);
+    const char *le_dirty =
+        "# Leonida\r\n"
+        "60 FPS=1\r\n"
+        "1080p=1\r\n"
+        "720p=on\r\n"
+        "No Motion Blur=1\r\n"
+        "PS5 preset on PS5 Pro with PSSR=1\r\n"
+        "PSSR auto exposure=0\r\n";
+    assert(write(le_fd, le_dirty, strlen(le_dirty)) == (ssize_t)strlen(le_dirty));
+    close(le_fd);
+    assert(sanitize_leonida_settings_for_qssr(le_tmp) == 3);
+    assert(sanitize_leonida_settings_for_qssr(le_tmp) == 0);
+    char *le_clean = read_text_file_alloc(le_tmp, 4096);
+    assert(le_clean != NULL);
+    assert(strstr(le_clean, "60 FPS=1\r\n") != NULL);
+    assert(strstr(le_clean, "1080p=0\r\n") != NULL);
+    assert(strstr(le_clean, "720p=0\r\n") != NULL);
+    assert(strstr(le_clean, "No Motion Blur=1\r\n") != NULL);
+    assert(strstr(le_clean, "PS5 preset on PS5 Pro with PSSR=0\r\n") != NULL);
+    assert(strstr(le_clean, "PSSR auto exposure=0\r\n") != NULL);
+    free(le_clean);
+    unlink(le_tmp);
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -360,7 +387,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.8"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.9"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

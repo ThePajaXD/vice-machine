@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.9] — 2027-01-01
+### QSSR + Leonida Stability Hardening & Leaner Fan Watchdog
+- **Automatic `Leonida ↔ VI.QSSR` Conflict Sanitizer (`vice_runner.c`):** Before launching GTA VI with `VI.QSSR` active (cold boot or `ACTION:RESTART_GAME`), resets conflicting Leonida resolution/Pro keys (`1080p`, `720p`, PS5 Pro presets) to `0` atomically in `/data/leonida-ee/settings.txt` (zero writes when already clean) so `VI.QSSR`'s `le_conflict()` never silently disables QSSR on relaunch.
+- **Atomic QSSR Sandbox PRX Staging (`vice_runner.c`):** `stage_qssr_prx_in_sandbox()` now skips redundant copies when the staged PRX already matches in size and writes via `.tmp` + atomic `rename()`, eliminating any truncated-PRX race window.
+- **Double-Fork 15 s `vmch_fan` Watchdog (`vice_runner.c`):** Uses double-fork (zero zombie processes) and widens the `/dev/icc_fan` poll interval from 5 s to 15 s (3× fewer syscalls while keeping `≤70 °C` and clean `SIGTERM` shutdown).
+
 ## [0.6.8] — 2027-01-01
 ### QSSR + Leonida Enhanced Edition `v3.4.0` (`120 Hz` + Shared In-Game Menu)
 - **Profile 06 Upgraded (`06_qssr_experimental.txt`):** Pairs `leonida-ee.elf` (`v3.4.0`, pinned SHA-256 `5994fbde...`) with `VI.QSSR.elf` (`b12`) for **120 Hz + 60/40 FPS**, shared **Settings → Display → Upscaling** QSSR controls, and native `LEONIDA`/`LEONIDA PLAY` tabs with zero `ps5debug-NG`, `ViceFX`, or `OnionHEN`.
