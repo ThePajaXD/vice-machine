@@ -2,6 +2,10 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.10] — 2027-01-01
+### Hotfix: Revert Double-Fork in `vmch_fan` (Fixes FW 13.60 KP on Non-ViceFX Profiles)
+- **Single-`fork()` `vmch_fan` Watchdog (`vice_runner.c`):** Reverts `v0.6.9`'s `double-fork` + `waitpid()` back to the hardware-verified single `fork()` pattern (keeping the 15 s poll interval, clean `SIGTERM` shutdown, `Leonida ↔ VI.QSSR` sanitizer, and atomic sandbox PRX staging). Double-forking inside a `kstuff`-active `elfldr` child caused a kernel panic on Profile 04 (`Orbis OS`) and Profile 06 (`QSSR`).
+
 ## [0.6.9] — 2027-01-01
 ### QSSR + Leonida Stability Hardening & Leaner Fan Watchdog
 - **Automatic `Leonida ↔ VI.QSSR` Conflict Sanitizer (`vice_runner.c`):** Before launching GTA VI with `VI.QSSR` active (cold boot or `ACTION:RESTART_GAME`), resets conflicting Leonida resolution/Pro keys (`1080p`, `720p`, PS5 Pro presets) to `0` atomically in `/data/leonida-ee/settings.txt` (zero writes when already clean) so `VI.QSSR`'s `le_conflict()` never silently disables QSSR on relaunch.

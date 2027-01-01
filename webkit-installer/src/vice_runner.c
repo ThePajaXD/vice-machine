@@ -33,7 +33,6 @@
 #include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -358,8 +357,8 @@ static void on_fan_term(int sig) {
 
 /* Lightweight self-deduplicating 15-second watchdog daemon that keeps /dev/icc_fan
  * locked at target_c on non-ViceFX profiles (e.g. QSSR / ViceTuner / Orbis OS with skip_hen).
- * Uses double-fork (zero zombie children), closes all inherited FDs (> 2), and handles
- * SIGTERM/SIGINT cleanly so Orbis OS shutdown/reboot never stalls on /dev/icc_fan. */
+ * Uses a single fork() (double-fork + waitpid triggers a PS5 kstuff KP on FW 13.60),
+ * closes all inherited FDs (> 2), and handles SIGTERM/SIGINT cleanly on shutdown/reboot. */
 static void start_fan_watchdog(int target_c) {
     if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
         return;
@@ -380,23 +379,15 @@ static void start_fan_watchdog(int target_c) {
         fflush(g_log_fp);
 
     pid_t pid = fork();
-    if (pid < 0)
+    if (pid != 0)
         return;
-    if (pid > 0) {
-        (void)waitpid(pid, NULL, 0);
-        return;
-    }
-
-    setsid();
-    pid_t pid2 = fork();
-    if (pid2 != 0)
-        _exit(0);
 
     if (g_log_fp) {
         fclose(g_log_fp);
         g_log_fp = NULL;
     }
 
+    setsid();
     int devnull = open("/dev/null", O_RDWR);
     if (devnull >= 0) {
         dup2(devnull, 0);
