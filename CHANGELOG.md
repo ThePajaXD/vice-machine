@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.5] — 2027-01-01
+### Real-Hardware Fixes: QSSR Sandbox PRX Staging (`0x80020002`) & XML `.text` Patching
+- **Native QSSR Sandbox Bridge (`vice_runner.c`):** When `VI.QSSR` is active and `/data/VI-QSSR/libScePsmlMfsr2b.prx` (or `/data/QSSR/`) exists, automatically stages the PRX into `/mnt/sandbox/<TITLE_ID>_000/data/VI-QSSR/` right after `sceLncUtilLaunchApp()`, eliminating `rc 80020002` (`ENOENT`) inside GTA VI's sandbox with zero extra daemons and automatic tmpfs cleanup on game exit.
+- **Page-Split `kernel_proc_copyin()` for `.text` XML Patches (`vice_runner.c`):** Switches `xml_patch` writes from `mdbg_copyin()` (which rejects read-only `.text` pages) to 4 KiB page-split `kernel_proc_copyin()` (guarded against the PS5 SDK `v0.42–v0.50` cross-page length bug) with `mdbg_copyout()` readback verification. Covered by ASan + UBSan unit tests.
+
 ## [0.6.4] — 2027-01-01
 ### Clean Orbis OS Reboot / Shutdown Stability (`FW 13.60`)
 - **Pinned `kstuff-ng-p2k v1.06.4` (`payload_sources.json`, `payload_fetcher.c`):** Upgrades from stock `kstuff-ng v1.06` (which had a confirmed FW `13.60` crash/shutdown regression, `EchoStretch/kstuff-ng#166`) to `Pharaoh2k/kstuff-ng-p2k v1.06.4` with full PS5 shutdown/Rest Mode lifecycle fixes (`#95`, `#171`, `#172`) and faster `11.60–13.60` FPKG boot.

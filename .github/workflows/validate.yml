@@ -61,10 +61,11 @@ jobs:
           void installer_log_wakeup(void);
           size_t installer_wait_logs(size_t *pos, char *out, size_t max_len);
           EOF
-          printf '#pragma once\n#define VMCH_FULL_VERSION "0.6.4"\n#define VMCH_BUILD_TIME "ci"\n' > "$STUBS/vicemachine_version.h"
+          printf '#pragma once\n#define VMCH_FULL_VERSION "0.6.5"\n#define VMCH_BUILD_TIME "ci"\n' > "$STUBS/vicemachine_version.h"
           printf '#pragma once\n#include <stddef.h>\nint sysctl(const int *, unsigned int, void *, size_t *, const void *, size_t);\n' > "$STUBS/sys/sysctl.h"
           cat > "$STUBS/ps5/kernel.h" <<'EOF'
           #pragma once
+          #include <stddef.h>
           #include <stdint.h>
           #include <unistd.h>
           intptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym);
@@ -74,6 +75,7 @@ jobs:
           uint64_t kernel_get_ucred_authid(pid_t pid);
           int32_t kernel_set_ucred_authid(pid_t pid, uint64_t authid);
           int32_t kernel_set_ucred_caps(pid_t pid, const uint8_t caps[16]);
+          int kernel_proc_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len);
           EOF
           cat > "$STUBS/ps5/mdbg.h" <<'EOF'
           #pragma once

@@ -159,6 +159,16 @@ uint32_t kernel_get_fw_version(void) { return 0x13600007u; }
 uint64_t kernel_get_ucred_authid(pid_t pid) { (void)pid; return 0; }
 int32_t kernel_set_ucred_authid(pid_t pid, uint64_t authid) { (void)pid; (void)authid; return 0; }
 int32_t kernel_set_ucred_caps(pid_t pid, const uint8_t caps[16]) { (void)pid; (void)caps; return 0; }
+static int g_kcopyin_calls = 0;
+static size_t g_kcopyin_total = 0;
+int kernel_proc_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len) {
+    (void)pid; (void)buf;
+    /* Assert every call stays strictly within a single 4 KiB page. */
+    assert(((size_t)(addr & 0xfff) + len) <= 0x1000u);
+    g_kcopyin_calls++;
+    g_kcopyin_total += len;
+    return 0;
+}
 static int g_mdbg_mode = 0; /* 0=fail, 1=locked(noop), 2=zeros, 3=code */
 int mdbg_copyout(pid_t pid, intptr_t addr, void *buf, size_t len) {
     (void)pid; (void)addr;
@@ -323,6 +333,14 @@ int main(void) {
     g_mdbg_mode = 2; assert(!is_eboot_text_ready(4242));
     g_mdbg_mode = 3; assert(is_eboot_text_ready(4242));
 
+    /* 9. 4 KiB page-split kernel_proc_copyin (guards against PS5 SDK v0.50 cross-page bug) */
+    uint8_t cross_buf[32];
+    memset(cross_buf, 0x90, sizeof(cross_buf));
+    g_kcopyin_calls = 0;
+    g_kcopyin_total = 0;
+    assert(ps5_proc_copyin_pages(4242, 0x00400ff0ULL, cross_buf, sizeof(cross_buf)) == 0);
+    assert(g_kcopyin_calls == 2 && g_kcopyin_total == sizeof(cross_buf));
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -340,7 +358,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.4"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.5"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(
@@ -349,12 +367,13 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "ps5" / "kernel.h").write_text(
-            "#pragma once\n#include <stdint.h>\n#include <unistd.h>\n"
+            "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n#include <unistd.h>\n"
             "intptr_t kernel_dynlib_dlsym(int, uint32_t, const char *);\n"
             "uint32_t kernel_get_fw_version(void);\n"
             "uint64_t kernel_get_ucred_authid(pid_t);\n"
             "int32_t kernel_set_ucred_authid(pid_t, uint64_t);\n"
-            "int32_t kernel_set_ucred_caps(pid_t, const uint8_t[16]);\n",
+            "int32_t kernel_set_ucred_caps(pid_t, const uint8_t[16]);\n"
+            "int kernel_proc_copyin(pid_t, const void *, intptr_t, size_t);\n",
             encoding="utf-8",
         )
         (tmp_path / "ps5" / "mdbg.h").write_text(

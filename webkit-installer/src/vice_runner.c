@@ -1646,6 +1646,23 @@ static void read_app_content_version(const char *title_id, char *out, size_t out
     }
 }
 
+static int ps5_proc_copyin_pages(pid_t pid, uint64_t addr, const uint8_t *bytes, size_t len) {
+    /* Split at 4 KiB page boundaries to avoid the PS5 Payload SDK v0.42-v0.50
+     * kernel_proc_copyin cross-page length bug while safely patching R/X .text. */
+    const uint8_t *p = bytes;
+    while (len > 0) {
+        size_t chunk = 0x1000u - (size_t)(addr & 0xfffu);
+        if (chunk > len)
+            chunk = len;
+        if (kernel_proc_copyin(pid, p, (intptr_t)addr, chunk) != 0)
+            return -1;
+        addr += chunk;
+        p += chunk;
+        len -= chunk;
+    }
+    return 0;
+}
+
 static int ps5_mdbg_patch_write_cb(void *ctx, uint64_t addr, const uint8_t *bytes, size_t len) {
     pid_t pid = *(const pid_t *)ctx;
     if (pid <= 1 || !bytes || len == 0 || len > VMCH_XML_MAX_LINE_BYTES)
@@ -1655,11 +1672,104 @@ static int ps5_mdbg_patch_write_cb(void *ctx, uint64_t addr, const uint8_t *byte
         return -1;
     if (memcmp(cur, bytes, len) == 0)
         return 0;
-    if (mdbg_copyin(pid, bytes, (intptr_t)addr, len) != 0)
-        return -1;
+    if (ps5_proc_copyin_pages(pid, addr, bytes, len) != 0) {
+        if (mdbg_copyin(pid, bytes, (intptr_t)addr, len) != 0)
+            return -1;
+    }
     if (mdbg_copyout(pid, (intptr_t)addr, cur, len) != 0 || memcmp(cur, bytes, len) != 0)
         return -1;
     return 0;
+}
+
+static int copy_file_stream(const char *src_path, const char *dst_path, mode_t mode) {
+    FILE *in = fopen(src_path, "rb");
+    if (!in)
+        return -1;
+    FILE *out = fopen(dst_path, "wb");
+    if (!out) {
+        fclose(in);
+        return -1;
+    }
+    int ok = 1;
+    size_t n;
+    while ((n = fread(g_stream_buf, 1, sizeof(g_stream_buf), in)) > 0) {
+        if (fwrite(g_stream_buf, 1, n, out) != n) {
+            ok = 0;
+            break;
+        }
+    }
+    if (ferror(in))
+        ok = 0;
+    if (fclose(out) != 0)
+        ok = 0;
+    fclose(in);
+    if (!ok) {
+        unlink(dst_path);
+        return -1;
+    }
+    chmod(dst_path, mode);
+    return 0;
+}
+
+/* Native QSSR sandbox bridge: VI.QSSR instructs eboot.bin to call
+ * sceKernelLoadStartModule("/data/VI-QSSR/libScePsmlMfsr2b.prx") inside the
+ * game's sandbox (/mnt/sandbox/<TITLE_ID>_000/), which fails with 0x80020002
+ * (ENOENT) unless /data/VI-QSSR/ exists in the sandbox tmpfs. Copying the PRX
+ * right after sceLncUtilLaunchApp() resolves 0x80020002 cleanly with zero
+ * extra daemons and auto-cleans when the game exits. */
+static void stage_qssr_prx_in_sandbox(const char *title_id) {
+    if (!title_id || !is_safe_title_id(title_id))
+        return;
+    if (!is_process_running("VI.QSSR"))
+        return;
+
+    static const char *const rel_dirs[] = { "VI-QSSR", "QSSR" };
+    const char *src_rel = NULL;
+    char src_path[128] = {0};
+    for (size_t i = 0; i < sizeof(rel_dirs) / sizeof(rel_dirs[0]); i++) {
+        int sn = snprintf(src_path, sizeof(src_path), "/data/%s/libScePsmlMfsr2b.prx", rel_dirs[i]);
+        struct stat st;
+        if (sn > 0 && (size_t)sn < sizeof(src_path) && stat(src_path, &st) == 0 && st.st_size >= 64) {
+            src_rel = rel_dirs[i];
+            break;
+        }
+    }
+    if (!src_rel)
+        return;
+
+    char sb_root[96];
+    int rn = snprintf(sb_root, sizeof(sb_root), "/mnt/sandbox/%.16s_000", title_id);
+    if (rn <= 0 || (size_t)rn >= sizeof(sb_root))
+        return;
+
+    uint64_t t0 = mono_ms();
+    int ready = 0;
+    while (mono_ms() < t0 + 5000ULL) {
+        if (dir_exists_path(sb_root)) {
+            ready = 1;
+            break;
+        }
+        usleep(20000);
+    }
+    if (!ready) {
+        run_log("qssr_sandbox skip: %s not ready", sb_root);
+        return;
+    }
+
+    char d1[128], d2[160], dst[224];
+    int n1 = snprintf(d1, sizeof(d1), "%s/data", sb_root);
+    int n2 = snprintf(d2, sizeof(d2), "%s/data/%s", sb_root, src_rel);
+    int n3 = snprintf(dst, sizeof(dst), "%s/data/%s/libScePsmlMfsr2b.prx", sb_root, src_rel);
+    if (n1 <= 0 || (size_t)n1 >= sizeof(d1) || n2 <= 0 || (size_t)n2 >= sizeof(d2) ||
+        n3 <= 0 || (size_t)n3 >= sizeof(dst)) {
+        return;
+    }
+
+    mkdir(d1, 0755);
+    mkdir(d2, 0755);
+    int rc = copy_file_stream(src_path, dst, 0755);
+    run_log("qssr_sandbox stage src=%s dst=%s rc=%d dt=%llums",
+            src_path, dst, rc, (unsigned long long)(mono_ms() - t0));
 }
 
 /* Lightweight one-shot XML game patcher (0 resident RAM): runs only when
@@ -1788,6 +1898,7 @@ static void launch_title_uri(const char *title_id) {
         return;
     }
 
+    stage_qssr_prx_in_sandbox(title_id);
     apply_native_xml_patches_if_needed(title_id);
 }
 
