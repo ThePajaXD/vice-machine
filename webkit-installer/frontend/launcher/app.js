@@ -25,28 +25,32 @@
 
   var PROFILES = [
     {
-      id: '01_vicefx_fsr4_lite.txt',
-      name: 'FSR4 Lite',
-      tag: '120Hz · Base',
-      desc: 'ViceFX FSR4 Lite (1080p→1440p, 120Hz, fg=0, Anti-Lag) → GTA VI',
-      icon: [['path', { d: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z' }]]
-    },
-    {
-      id: '02_vicetuner_40fps.txt',
-      name: '40 FPS',
-      tag: '120Hz · 936p',
-      desc: 'ViceTuner nativo (1664×936, 40 FPS, 120Hz LFC, fg=0) → GTA VI',
+      id: '01_qssr_clean.txt',
+      name: 'QSSR',
+      tag: '120Hz · Limpio',
+      desc: 'VI.QSSR (960p/1080p→1440p) + Leonida EE v3.4.0 (120Hz, 40/60 FPS, menú en Ajustes) → GTA VI',
       icon: [
-        ['path', { d: 'M4 17a8 8 0 1 1 16 0' }],
-        ['path', { d: 'M12 17l4.2-4.8' }],
-        ['circle', { cx: '12', cy: '17', r: '1.2' }]
+        ['polygon', { points: '12 3 21 8 12 13 3 8 12 3' }],
+        ['polyline', { points: '3 13 12 18 21 13' }],
+        ['polyline', { points: '3 17.5 12 22 21 17.5' }]
       ]
     },
     {
-      id: '03_vicefx_leonida.txt',
-      name: 'Leonida',
-      tag: 'FSR4 + Mod',
-      desc: 'ViceFX FSR4 Lite (120Hz, fg=0) + @leonida auto-detect → GTA VI',
+      id: '02_qssr_g29_wheel.txt',
+      name: 'Conducción',
+      tag: 'QSSR · G29',
+      desc: 'QSSR + Leonida EE + G29 FFB 100Hz (24 clases GTA VI, safe_mode=1, embrague R1, :26452) → GTA VI',
+      icon: [
+        ['circle', { cx: '12', cy: '12', r: '9' }],
+        ['circle', { cx: '12', cy: '12', r: '2.2' }],
+        ['path', { d: 'M3.5 11.5h6.3M14.2 11.5h6.3M12 14.2V21' }]
+      ]
+    },
+    {
+      id: '03_qssr_leonida_mod.txt',
+      name: 'QSSR Mod',
+      tag: 'QSSR + Leonida',
+      desc: 'QSSR + Leonida EE (120Hz) + @leonida auto-detect (ps5debug-NG + LeonidaLoader) → GTA VI',
       icon: [
         ['path', { d: 'M4 7h3M11 7h9M4 12h9M17 12h3M4 17h5M13 17h7' }],
         ['circle', { cx: '9', cy: '7', r: '2' }],
@@ -58,34 +62,12 @@
       id: '04_orbis_clean.txt',
       name: 'Orbis OS',
       tag: 'Limpio',
-      desc: 'ftpsrv → kstuff → OnionHEN → ps5debug-NG → vrr-on → pldmgr (vuelve al Home)',
+      desc: 'ftpsrv → kstuff → vrr-on → pldmgr (entorno limpio para otros juegos, vuelve al Home)',
       icon: [
         ['rect', { x: '4', y: '4', width: '6.5', height: '6.5', rx: '1.5' }],
         ['rect', { x: '13.5', y: '4', width: '6.5', height: '6.5', rx: '1.5' }],
         ['rect', { x: '4', y: '13.5', width: '6.5', height: '6.5', rx: '1.5' }],
         ['rect', { x: '13.5', y: '13.5', width: '6.5', height: '6.5', rx: '1.5' }]
-      ]
-    },
-    {
-      id: '05_fsr4_g29_wheel.txt',
-      name: 'Conducción',
-      tag: 'G29 · FFB',
-      desc: 'FSR4 Lite + G29 FFB 100Hz (24 clases GTA VI, embrague R1, cockpit :26452) → GTA VI',
-      icon: [
-        ['circle', { cx: '12', cy: '12', r: '9' }],
-        ['circle', { cx: '12', cy: '12', r: '2.2' }],
-        ['path', { d: 'M3.5 11.5h6.3M14.2 11.5h6.3M12 14.2V21' }]
-      ]
-    },
-    {
-      id: '06_qssr_experimental.txt',
-      name: 'QSSR',
-      tag: '120Hz · EE',
-      desc: 'VI.QSSR (1080p→1440p) + Leonida EE v3.4.0 (120Hz, 40/60 FPS, menú en Ajustes) → GTA VI',
-      icon: [
-        ['polygon', { points: '12 3 21 8 12 13 3 8 12 3' }],
-        ['polyline', { points: '3 13 12 18 21 13' }],
-        ['polyline', { points: '3 17.5 12 22 21 17.5' }]
       ]
     }
   ];

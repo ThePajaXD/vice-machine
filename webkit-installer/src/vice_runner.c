@@ -1259,7 +1259,7 @@ static void load_config(char *default_profile, size_t prof_len,
                         int *launch_delay_sec,
                         int *fan_target_c,
                         int *skip_hen) {
-    snprintf(default_profile, prof_len, "01_vicefx_fsr4_lite.txt");
+    snprintf(default_profile, prof_len, "01_qssr_clean.txt");
     snprintf(launch_title, title_len, "PPSA38500");
     snprintf(leonida_elf, leonida_len, "LeonidaLoader_v0.8.elf");
     *launch_delay_sec = 0;
@@ -2307,14 +2307,19 @@ static void apply_qssr_gfx_trim_if_needed(const char *title_id) {
                 is_valid_qssr_gfx_struct(hdr, old_bvh, old_alpha, old_grass, old_ssro)) {
                 uint32_t zero = 0u, one = 1u;
                 int w = 0;
-                if (mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xcbcULL), 4) == 0) w++;
-                if (mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xd60ULL), 4) == 0) w++;
-                if (mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xd68ULL), 4) == 0) w++;
-                if (mdbg_copyin(game_pid, &one,  (intptr_t)(sbase + 0xd7cULL), 4) == 0) w++;
+                if (ps5_proc_copyin_pages(game_pid, sbase + 0xcbcULL, (const uint8_t *)&zero, 4) == 0 ||
+                    mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xcbcULL), 4) == 0) w++;
+                if (ps5_proc_copyin_pages(game_pid, sbase + 0xd60ULL, (const uint8_t *)&zero, 4) == 0 ||
+                    mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xd60ULL), 4) == 0) w++;
+                if (ps5_proc_copyin_pages(game_pid, sbase + 0xd68ULL, (const uint8_t *)&zero, 4) == 0 ||
+                    mdbg_copyin(game_pid, &zero, (intptr_t)(sbase + 0xd68ULL), 4) == 0) w++;
+                if (ps5_proc_copyin_pages(game_pid, sbase + 0xd7cULL, (const uint8_t *)&one, 4) == 0 ||
+                    mdbg_copyin(game_pid, &one,  (intptr_t)(sbase + 0xd7cULL), 4) == 0) w++;
                 uint32_t g_bvh = 0u;
                 if (mdbg_copyout(game_pid, (intptr_t)(eboot_base + 0xa919914ULL), &g_bvh, 4) == 0 &&
                     g_bvh >= 1u && g_bvh <= 5u) {
-                    (void)mdbg_copyin(game_pid, &zero, (intptr_t)(eboot_base + 0xa919914ULL), 4);
+                    if (ps5_proc_copyin_pages(game_pid, eboot_base + 0xa919914ULL, (const uint8_t *)&zero, 4) != 0)
+                        (void)mdbg_copyin(game_pid, &zero, (intptr_t)(eboot_base + 0xa919914ULL), 4);
                 }
                 if (w == 4)
                     data_ok = 1;
@@ -3034,7 +3039,7 @@ int main(void) {
 
         if (!fan_watchdog_started) {
             int manage_fan = (fan_target_c >= VMCH_FAN_MIN_C && fan_target_c <= VMCH_FAN_MAX_C &&
-                              !has_vicefx && !launched_early);
+                              !has_vicefx);
             if (manage_fan) {
                 int prev_c = -1, ver_c = -1;
                 int frc = apply_fan_target_once(fan_target_c, &prev_c, &ver_c);

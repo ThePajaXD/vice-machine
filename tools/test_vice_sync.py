@@ -89,7 +89,7 @@ def test_sync_preserves_existing_and_verifies_sha256():
         # Existing user profile must be preserved by default
         custom_profile = b"# user custom profile\nftpsrv.elf\n!5000\nkstuff.elf\n"
         client = MockFtpClient({
-            "/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt": custom_profile,
+            "/data/vice_machine/profiles/01_qssr_clean.txt": custom_profile,
         })
         backup_root = tmp_path / "backups"
 
@@ -99,8 +99,8 @@ def test_sync_preserves_existing_and_verifies_sha256():
             manifest_path=manifest_path,
             backup_root=backup_root,
         )
-        assert "/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt" in summary["skipped_profiles"]
-        assert client.files["/data/vice_machine/profiles/01_vicefx_fsr4_lite.txt"] == custom_profile
+        assert "/data/vice_machine/profiles/01_qssr_clean.txt" in summary["skipped_profiles"]
+        assert client.files["/data/vice_machine/profiles/01_qssr_clean.txt"] == custom_profile
         assert client.files["/data/vice_machine/payloads/ps5-vicefx.elf"] == elf_data
         assert Path(summary["backup_dir"]).is_dir()
 

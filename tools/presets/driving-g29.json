@@ -1,7 +1,7 @@
 {
   "name": "driving-g29",
-  "description": "Modo Conduccion Vice Machine — FSR4 Lite (1080p->1440p 120Hz VRR) + Logitech G29 Native FFB v0.4.1 (24 clases GTA VI, 24V 3A safe_mode, embrague R1, cockpit :26452)",
-  "default_profile": "05_fsr4_g29_wheel.txt",
+  "description": "Modo Conduccion Vice Machine — QSSR + Leonida EE (960p/1080p->1440p 120Hz VRR) + Logitech G29 Native FFB v0.4.2 (24 clases GTA VI, 24V 3A safe_mode, embrague R1, cockpit :26452)",
+  "default_profile": "02_qssr_g29_wheel.txt",
   "text_files": {
     "/data/viceFx/ps5-fg-game-graphics.txt": "# ViceFX Game graphics — Fase 2 Quirurgica 1080p->1440p (45-50 FPS)\nbvh_quality = low\nshadow_grass_shadows = low\nshadow_alpha_shadow_quality = low\nlocal_shadow_quality = medium\ntessellation = medium\nhair_simulation_quality = medium\nssro_sample_count = 1\n",
     "/data/wheelprobe/wheelpad.conf": "preset = auto\nsend_hz = 250\n",

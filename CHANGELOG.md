@@ -2,6 +2,15 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.7.0] — 2027-01-01
+### Streamlined 4-Profile QSSR-First Architecture
+- **Ultra-Clean 4-Icon Launcher (`app.js`, `style.css`, `http_server.c`, `profiles/`):** Replaced legacy `ViceFX` / `ViceTuner` profiles with 4 focused, lightweight QSSR-first modes (`grid-template-columns: repeat(4, 1fr)`):
+  1. **`01_qssr_clean.txt` (`QSSR` — Default):** `ftpsrv` → `kstuff` → `vrr-on` → `leonida-ee` → `VI.QSSR` (45–56 FPS, 43–57 ms latency, ~4.1 MB total daemons).
+  2. **`02_qssr_g29_wheel.txt` (`Conducción`):** Same QSSR + Leonida EE stack + `wheelpad.elf` (`ps5-g29-ffb v0.4.2`, 100% read-only GTA VI telemetry, `safe_mode=1`, cockpit `:26452`).
+  3. **`03_qssr_leonida_mod.txt` (`QSSR Mod`):** QSSR + Leonida EE + `# @launch-now PPSA38500` → `ps5debug-NG` → `# @leonida` (`LeonidaLoader_v0.8.elf`), with `vmch_fan` now managing `≤70 °C` even on `@launch-now` non-ViceFX profiles.
+  4. **`04_orbis_clean.txt` (`Orbis OS`):** Clean Orbis OS environment (`@no-auto-launch` + `pldmgr`) for other FPKG titles.
+- **Page-Split Data Writes in `qssr_gfx_trim` (`vice_runner.c`):** Upgrades `fwAdvancedGraphicsSettings` writes (`BvhQuality`, `ShadowGrassShadows`, `ShadowAlphaShadowQuality`, `SsroSampleCount`, global `0xa919914`) to `ps5_proc_copyin_pages()` with `mdbg_copyin()` fallback so all 4 data fields apply cleanly (`data=1`) alongside `bvh_text=1`.
+
 ## [0.6.12] — 2027-01-01
 ### Automatic Event-Driven Reboot/Shutdown Supervisor + `kstuff-ng-p2k v1.06.5`
 - **Orbis OS Power-Event Supervisor (`vice_runner.c`, `vmch_proc.h`):** Upgrades the lightweight single-`fork()` `vmch_fan` daemon to poll native `libkernel` power flags (`SceSystemStateMgrInfo == 100` / `SceSystemStateMgrStatus & (0x100 | 0x200)`) every 200 ms across all profiles (while excluding Rest Mode `0x400` / `0x200000`). The instant the user clicks *Restart* or *Turn Off* in PS5 UI, it automatically:

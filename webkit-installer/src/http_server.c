@@ -181,18 +181,14 @@ static void bootstrap_vice_machine_data_dir(void) {
 
     bootstrap_file_if_missing("/bootstrap/config.json", VMCH_DATA_DIR "/config.json");
     bootstrap_file_if_missing("/bootstrap/payload_sources.json", VMCH_DATA_DIR "/payload_sources.json");
-    bootstrap_file_if_missing("/bootstrap/01_vicefx_fsr4_lite.txt",
-                              VMCH_DATA_DIR "/profiles/01_vicefx_fsr4_lite.txt");
-    bootstrap_file_if_missing("/bootstrap/02_vicetuner_40fps.txt",
-                              VMCH_DATA_DIR "/profiles/02_vicetuner_40fps.txt");
-    bootstrap_file_if_missing("/bootstrap/03_vicefx_leonida.txt",
-                              VMCH_DATA_DIR "/profiles/03_vicefx_leonida.txt");
+    bootstrap_file_if_missing("/bootstrap/01_qssr_clean.txt",
+                              VMCH_DATA_DIR "/profiles/01_qssr_clean.txt");
+    bootstrap_file_if_missing("/bootstrap/02_qssr_g29_wheel.txt",
+                              VMCH_DATA_DIR "/profiles/02_qssr_g29_wheel.txt");
+    bootstrap_file_if_missing("/bootstrap/03_qssr_leonida_mod.txt",
+                              VMCH_DATA_DIR "/profiles/03_qssr_leonida_mod.txt");
     bootstrap_file_if_missing("/bootstrap/04_orbis_clean.txt",
                               VMCH_DATA_DIR "/profiles/04_orbis_clean.txt");
-    bootstrap_file_if_missing("/bootstrap/05_fsr4_g29_wheel.txt",
-                              VMCH_DATA_DIR "/profiles/05_fsr4_g29_wheel.txt");
-    bootstrap_file_if_missing("/bootstrap/06_qssr_experimental.txt",
-                              VMCH_DATA_DIR "/profiles/06_qssr_experimental.txt");
     bootstrap_file_if_missing("/bootstrap/ps5-fg-game-graphics.txt",
                               "/data/viceFx/ps5-fg-game-graphics.txt");
     bootstrap_file_if_missing("/bootstrap/qssr-settings.txt",

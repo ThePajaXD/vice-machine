@@ -1,0 +1,18 @@
+# Vice Machine (VMCH00001) — Profile 01: QSSR + Leonida EE (120Hz, Clean Default)
+# Ultra-light QSSR stack: Leonida Enhanced Edition v3.4.0 (120Hz, 60/40 FPS, shared Settings -> Display ->
+# Upscaling menu, LEONIDA/LEONIDA PLAY tabs) + VI.QSSR b12 (960p/1080p->1440p).
+# Zero ViceFX/ViceTuner collisions, zero idle ps5debug-NG/pldmgr daemons.
+# Vice Machine stages /data/VI-QSSR/libScePsmlMfsr2b.prx atomically into GTA VI's sandbox (zero 80020002),
+# applies optional byte-verified BvhQuality=low + SSRO/grass/alpha trim (qssr_gfx_trim), and runs the
+# automatic SceSystemStateMgrStatus shutdown supervisor.
+ftpsrv.elf
+!5000
+kstuff.elf
+!7000
+OnionHEN.elf
+!3000
+vrr-on.elf
+!1000
+leonida-ee.elf
+!1000
+VI.QSSR.elf

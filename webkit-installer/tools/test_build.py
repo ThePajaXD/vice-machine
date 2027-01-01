@@ -126,10 +126,10 @@ def main():
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "ACTION:PLDMGR")
     assert_contains(os.path.join(ROOT, "payloads/autoloader.js"), "enterWarmBootGuard")
     assert_not_contains(os.path.join(ROOT, "payloads/autoloader.js"), "/data/ps5_autoloader")
-    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_qssr_clean.txt")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "02_qssr_g29_wheel.txt")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "03_qssr_leonida_mod.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
-    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "05_fsr4_g29_wheel.txt")
-    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "06_qssr_experimental.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "@leonida")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "profile-tile")
     assert_not_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "/brand-icon.png")
@@ -139,7 +139,7 @@ def main():
     # 4. Profile templates checks (FW 13.60 verified safe delays !5000 / !7000 + full Orbis OS parity)
     profiles_dir = os.path.join(REPO_ROOT, "profiles")
     cfg = json.loads(open(os.path.join(profiles_dir, "config.json"), encoding="utf-8").read())
-    assert cfg["default_profile"] == "01_vicefx_fsr4_lite.txt"
+    assert cfg["default_profile"] == "01_qssr_clean.txt"
     assert cfg["countdown_sec"] == 2
     assert cfg["auto_launch_delay_sec"] == 0
     assert cfg["auto_launch_title"] == "PPSA38500"
@@ -148,6 +148,7 @@ def main():
     assert cfg["skip_hen"] is False
     assert cfg["quiet_notify"] is False
     assert cfg["dev_mode"] is False
+    assert cfg["qssr_gfx_trim"] is True
     assert cfg["data_dir"] == "/data/vice_machine"
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "qssr-settings.txt"))
@@ -168,51 +169,37 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "visibilitychange")
 
     for pname in (
-        "01_vicefx_fsr4_lite.txt",
-        "02_vicetuner_40fps.txt",
-        "03_vicefx_leonida.txt",
+        "01_qssr_clean.txt",
+        "02_qssr_g29_wheel.txt",
+        "03_qssr_leonida_mod.txt",
         "04_orbis_clean.txt",
-        "05_fsr4_g29_wheel.txt",
-        "06_qssr_experimental.txt",
     ):
         ppath = os.path.join(profiles_dir, pname)
         assert_contains(ppath, "!5000")
         assert_contains(ppath, "!7000")
         assert_contains(ppath, "vrr-on.elf")
 
-    # Lean gaming profiles omit unused ps5debug-NG / pldmgr daemons (kept on 04 Orbis OS, and ps5debug on 03 Leonida)
-    for pname in ("01_vicefx_fsr4_lite.txt", "02_vicetuner_40fps.txt", "05_fsr4_g29_wheel.txt", "06_qssr_experimental.txt"):
+    # Lean QSSR profiles omit unused ps5debug-NG / pldmgr daemons (kept on 04 Orbis OS, and ps5debug on 03 QSSR Mod)
+    for pname in ("01_qssr_clean.txt", "02_qssr_g29_wheel.txt"):
         ppath = os.path.join(profiles_dir, pname)
         assert_not_contains(ppath, "ps5debug-NG.elf")
         assert_not_contains(ppath, "pldmgr.elf")
-    # Profile 06 QSSR must never load ViceFX/ViceTuner (0x8F6B000 code-cave collision)
-    p06 = os.path.join(profiles_dir, "06_qssr_experimental.txt")
-    assert_contains(p06, "leonida-ee.elf")
-    assert_contains(p06, "VI.QSSR.elf")
-    assert_not_contains(p06, "ps5-vicefx.elf")
-    assert_not_contains(p06, "vicetuner.elf")
-    assert_not_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "pldmgr.elf")
-    assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "ps5debug-NG.elf")
+    # All QSSR profiles must never load ViceFX/ViceTuner (0x8F6B000 code-cave collision)
+    for pname in ("01_qssr_clean.txt", "02_qssr_g29_wheel.txt", "03_qssr_leonida_mod.txt"):
+        ppath = os.path.join(profiles_dir, pname)
+        assert_contains(ppath, "leonida-ee.elf")
+        assert_contains(ppath, "VI.QSSR.elf")
+        assert_not_contains(ppath, "ps5-vicefx.elf")
+        assert_not_contains(ppath, "vicetuner.elf")
+
+    assert_not_contains(os.path.join(profiles_dir, "03_qssr_leonida_mod.txt"), "pldmgr.elf")
+    assert_contains(os.path.join(profiles_dir, "03_qssr_leonida_mod.txt"), "ps5debug-NG.elf")
+    assert_contains(os.path.join(profiles_dir, "03_qssr_leonida_mod.txt"), "@launch-now")
+    assert_contains(os.path.join(profiles_dir, "03_qssr_leonida_mod.txt"), "@leonida")
     assert_not_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "ps5debug-NG.elf")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "pldmgr.elf")
-
-    # Enforce identical ViceFX Lite @mkdir/@rmdir directive sets across profiles 01, 03, 05
-    def vfx_flag_lines(name):
-        return [
-            ln.strip()
-            for ln in open(os.path.join(profiles_dir, name), encoding="utf-8")
-            if ln.strip().startswith(("# @mkdir /data/viceFx/", "# @rmdir /data/viceFx/"))
-        ]
-
-    base_flags = vfx_flag_lines("01_vicefx_fsr4_lite.txt")
-    assert "# @rmdir /data/viceFx/ps5-fg-upscaler-fsr4full" in base_flags
-    assert "# @rmdir /data/viceFx/ps5-fg-color-subtle" in base_flags
-    assert vfx_flag_lines("03_vicefx_leonida.txt") == base_flags, "Profile 03 ViceFX flags drifted from 01"
-    assert vfx_flag_lines("05_fsr4_g29_wheel.txt") == base_flags, "Profile 05 ViceFX flags drifted from 01"
-
-    assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "@leonida")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "@no-auto-launch")
-    assert_contains(os.path.join(profiles_dir, "05_fsr4_g29_wheel.txt"), "wheelpad.elf")
+    assert_contains(os.path.join(profiles_dir, "02_qssr_g29_wheel.txt"), "wheelpad.elf")
 
     # 5. Verify staged AppCache manifest if registry was built
     manifest = os.path.join(ROOT, "frontend", "dist", "cache.appcache")
