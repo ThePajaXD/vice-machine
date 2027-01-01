@@ -76,6 +76,17 @@
         ['circle', { cx: '12', cy: '12', r: '2.2' }],
         ['path', { d: 'M3.5 11.5h6.3M14.2 11.5h6.3M12 14.2V21' }]
       ]
+    },
+    {
+      id: '06_qssr_experimental.txt',
+      name: 'QSSR',
+      tag: 'Exp · Base',
+      desc: 'VI.QSSR experimental (1080p→1440p, sin ViceFX, requiere tu PRX en /data/VI-QSSR/) → GTA VI',
+      icon: [
+        ['polygon', { points: '12 3 21 8 12 13 3 8 12 3' }],
+        ['polyline', { points: '3 13 12 18 21 13' }],
+        ['polyline', { points: '3 17.5 12 22 21 17.5' }]
+      ]
     }
   ];
 

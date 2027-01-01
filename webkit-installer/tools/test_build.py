@@ -125,6 +125,7 @@ def main():
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "01_vicefx_fsr4_lite.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "04_orbis_clean.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "05_fsr4_g29_wheel.txt")
+    assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "06_qssr_experimental.txt")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "@leonida")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "profile-tile")
     assert_not_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "/brand-icon.png")
@@ -143,6 +144,7 @@ def main():
     assert cfg["skip_hen"] is False
     assert cfg["data_dir"] == "/data/vice_machine"
     assert os.path.isfile(os.path.join(profiles_dir, "defaults", "ps5-fg-game-graphics.txt"))
+    assert os.path.isfile(os.path.join(profiles_dir, "defaults", "qssr-settings.txt"))
     sources = json.loads(open(os.path.join(profiles_dir, "defaults", "payload_sources.json"), encoding="utf-8").read())
     fetcher_src = open(os.path.join(ROOT, "src", "payload_fetcher.c"), encoding="utf-8").read()
     assert len(sources["payloads"]) >= 6
@@ -165,6 +167,7 @@ def main():
         "03_vicefx_leonida.txt",
         "04_orbis_clean.txt",
         "05_fsr4_g29_wheel.txt",
+        "06_qssr_experimental.txt",
     ):
         ppath = os.path.join(profiles_dir, pname)
         assert_contains(ppath, "!5000")
@@ -172,10 +175,15 @@ def main():
         assert_contains(ppath, "vrr-on.elf")
 
     # Lean gaming profiles omit unused ps5debug-NG / pldmgr daemons (kept on 04 Orbis OS, and ps5debug on 03 Leonida)
-    for pname in ("01_vicefx_fsr4_lite.txt", "02_vicetuner_40fps.txt", "05_fsr4_g29_wheel.txt"):
+    for pname in ("01_vicefx_fsr4_lite.txt", "02_vicetuner_40fps.txt", "05_fsr4_g29_wheel.txt", "06_qssr_experimental.txt"):
         ppath = os.path.join(profiles_dir, pname)
         assert_not_contains(ppath, "ps5debug-NG.elf")
         assert_not_contains(ppath, "pldmgr.elf")
+    # Profile 06 QSSR must never load ViceFX/ViceTuner (0x8F6B000 code-cave collision)
+    p06 = os.path.join(profiles_dir, "06_qssr_experimental.txt")
+    assert_contains(p06, "VI.QSSR.elf")
+    assert_not_contains(p06, "ps5-vicefx.elf")
+    assert_not_contains(p06, "vicetuner.elf")
     assert_not_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "pldmgr.elf")
     assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "ps5debug-NG.elf")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "ps5debug-NG.elf")

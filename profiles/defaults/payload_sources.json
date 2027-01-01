@@ -55,6 +55,12 @@
       "critical": false,
       "url": "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.2/wheelpad-ffb.elf",
       "sha256": "b4cf3b3f71082f2f57f0719a1b5fd6f75cfaeb4913c24a0dd4cf950d58dd1257"
+    },
+    {
+      "name": "VI.QSSR.elf",
+      "critical": false,
+      "url": "https://github.com/Clippy95/VI.QSSR/releases/download/b12/VI.QSSR.elf",
+      "sha256": "fbcb1f8e3ba0e25fd12bd87abbd3c33448cd9248eaf557f1b90c16eefe58962c"
     }
   ]
 }

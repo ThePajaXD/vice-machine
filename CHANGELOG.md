@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.2] — 2027-01-01
+### Integrated Experimental QSSR Profile (`06_qssr_experimental.txt`)
+- **6th Minimalist Profile Tile (`QSSR · Exp · Base`):** Added `06_qssr_experimental.txt` directly to the WebKit launcher UI (`app.js`, 6-column monochrome `style.css`), zero-PC bootstrap (`http_server.c`, `Makefile`, `/data/VI-QSSR/settings.txt`), and pinned SHA-256 HTTPS payload sync (`VI.QSSR.elf` `b12`, `payload_sources.json` + `payload_fetcher.c`).
+- **Strict Cave Isolation & Zero-Bloat Chain:** Profile `06` omits `ps5-vicefx.elf`/`vicetuner.elf` (preventing `0x8F6B000` cave collision) and idle `ps5debug-NG`/`pldmgr` daemons, while staying 100% compatible with `skip_hen: true` (`70 °C` fan watchdog + 1-shot XML game patcher) and `vrr-on.elf` (`lfc-takeover` + `lfc-even`). Requires user-supplied `libScePsmlMfsr2b.prx` in `/data/VI-QSSR/` (100% clean-room; no proprietary PRX included).
+
 ## [0.6.1] — 2027-01-01
 ### Silent Pop-Up Mode (`quiet_notify`)
 - **Configurable Silent Progress Toasts (`vice_runner.c`, `profiles/config.json`):** Added `"quiet_notify": true` option to suppress Vice Machine informational PS5 pop-ups (`ejecutando...`, `listo`, `abriendo...`, `lanzado`, `reiniciando...`) while preserving critical error and Anti-Double-kstuff guard alerts (`vmch_notify_err`). Covered by ASan + UBSan unit tests.

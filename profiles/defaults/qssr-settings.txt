@@ -1,0 +1,5 @@
+# VI.QSSR standalone settings — PS5 Base 1080p->1440p VRR
+QSSR = on
+Input = 1080p
+Output = 1440p
+Sharpness = 15

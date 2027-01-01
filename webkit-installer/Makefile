@@ -74,7 +74,7 @@ $(INSTALLER_LOGO): assets/icon.svg
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h include/vmch_proc.h
+$(RUNNER_ELF): version deps src/vice_runner.c include/vicemachine.h include/vmch_proc.h include/vmch_xml_patch.h
 	@mkdir -p $(dir $@)
 	$(CC) -Os -Wall -ffunction-sections -fdata-sections -Iinclude -I$(INSTALLER_COMMON) "-I$(TARGET)/include" $(LDFLAGS) -o $@ src/vice_runner.c "-L$(TARGET)/lib" -lSceSystemService -lSceUserService
 	$(STRIP) $@
@@ -102,6 +102,7 @@ registry: version page icons $(INSTALLER_LOGO)
 	cp ../profiles/config.json $(STAGE)/bootstrap/config.json
 	cp ../profiles/defaults/payload_sources.json $(STAGE)/bootstrap/payload_sources.json
 	cp ../profiles/defaults/ps5-fg-game-graphics.txt $(STAGE)/bootstrap/ps5-fg-game-graphics.txt
+	cp ../profiles/defaults/qssr-settings.txt $(STAGE)/bootstrap/qssr-settings.txt
 	cp ../profiles/*.txt $(STAGE)/bootstrap/
 	@echo "$(BUILD_VERSION)" > $(STAGE)/VERSION
 	$(PYTHON) tools/gen_file_registry.py $(STAGE) $(word 1,$(REGISTRY)) $(word 2,$(REGISTRY))

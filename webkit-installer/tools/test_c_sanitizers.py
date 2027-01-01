@@ -90,6 +90,7 @@ int main(void) {
     assert(!is_safe_name_local("../evil.elf"));
     assert(!is_safe_name_local("a/b.elf"));
     assert(stem_matches_local("wheelpad.elf", "wheelpad-ffb.elf"));
+    assert(stem_matches_local("VI.QSSR.elf", "VI.QSSR-b12.elf"));
     assert(stem_matches_local("kstuff.elf", "kstuff-14xx.elf"));
     assert(stem_matches_local("ps5-vicefx.elf", "vicefx_1.1.2.elf"));
     assert(!stem_matches_local("ps5-vicefx.elf", "ps5-vicefx-1.1.2.orig.elf"));
@@ -316,7 +317,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.6.1"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.2"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

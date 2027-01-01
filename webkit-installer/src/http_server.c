@@ -167,14 +167,16 @@ static void touch_flag_if_clean(const char *path, const char *conflict1, const c
 }
 
 /* Zero-PC first-time setup: create /data/vice_machine/{profiles,payloads},
- * /data/viceFx, and /data/ps5-vrr-unlock, seeding default config.json, 5
- * profile templates, surgical Game graphics (7 rows), payload_sources.json,
- * and VRR lfc-takeover without touching any existing user configuration. */
+ * /data/viceFx, /data/VI-QSSR, and /data/ps5-vrr-unlock, seeding default
+ * config.json, 6 profile templates, surgical Game graphics (7 rows),
+ * QSSR settings.txt, payload_sources.json, and VRR lfc-takeover without
+ * touching any existing user configuration. */
 static void bootstrap_vice_machine_data_dir(void) {
     mkdir(VMCH_DATA_DIR, 0777);
     mkdir(VMCH_DATA_DIR "/profiles", 0777);
     mkdir(VMCH_DATA_DIR "/payloads", 0777);
     mkdir("/data/viceFx", 0777);
+    mkdir("/data/VI-QSSR", 0777);
     mkdir("/data/ps5-vrr-unlock", 0777);
 
     bootstrap_file_if_missing("/bootstrap/config.json", VMCH_DATA_DIR "/config.json");
@@ -189,8 +191,12 @@ static void bootstrap_vice_machine_data_dir(void) {
                               VMCH_DATA_DIR "/profiles/04_orbis_clean.txt");
     bootstrap_file_if_missing("/bootstrap/05_fsr4_g29_wheel.txt",
                               VMCH_DATA_DIR "/profiles/05_fsr4_g29_wheel.txt");
+    bootstrap_file_if_missing("/bootstrap/06_qssr_experimental.txt",
+                              VMCH_DATA_DIR "/profiles/06_qssr_experimental.txt");
     bootstrap_file_if_missing("/bootstrap/ps5-fg-game-graphics.txt",
                               "/data/viceFx/ps5-fg-game-graphics.txt");
+    bootstrap_file_if_missing("/bootstrap/qssr-settings.txt",
+                              "/data/VI-QSSR/settings.txt");
     touch_flag_if_clean("/data/ps5-vrr-unlock/lfc-takeover",
                         "/data/ps5-vrr-unlock/lfc-native",
                         "/data/ps5-vrr-unlock/lfc-takeover.disabled");

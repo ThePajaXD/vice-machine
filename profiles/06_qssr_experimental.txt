@@ -1,0 +1,15 @@
+# Vice Machine (VMCH00001) — Profile 06: QSSR Experimental (Base PS5 FW 13.60)
+# Isolated from ViceFX/ViceTuner (zero 0x8F6B000 cave collision) and idle ps5debug-NG/pldmgr daemons.
+# Compatible with skip_hen=true: vice_runner keeps 70C fan watchdog + applies XML game patches (zero overlap).
+# Requirements:
+#   1) Your own libScePsmlMfsr2b.prx in /data/VI-QSSR/ (SDK-matched via QSSR.SDK.Matcher.elf if rc 80020063)
+#   2) If /data/VI-QSSR/payload.log reports rc 80020002, run ShadowMountPlus (1.7beta13b+) before GTA VI
+ftpsrv.elf
+!5000
+kstuff.elf
+!7000
+OnionHEN.elf
+!3000
+vrr-on.elf
+!1000
+VI.QSSR.elf
