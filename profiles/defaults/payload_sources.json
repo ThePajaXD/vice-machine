@@ -53,8 +53,8 @@
     {
       "name": "wheelpad.elf",
       "critical": false,
-      "url": "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.1/wheelpad-ffb.elf",
-      "sha256": "15fe3cf9abc001800f4cdfdc81949c99755741b1ff8829f580fba1219eedb8ce"
+      "url": "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.2/wheelpad-ffb.elf",
+      "sha256": "b4cf3b3f71082f2f57f0719a1b5fd6f75cfaeb4913c24a0dd4cf950d58dd1257"
     }
   ]
 }

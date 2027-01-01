@@ -70,10 +70,12 @@ static inline pid_t vmch_proc_find_exact(const char *name) {
 
     const uint8_t *end = buf + buf_size;
     for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
-        int ki_structsize = *(const int *)ptr;
+        int ki_structsize = 0;
+        memcpy(&ki_structsize, ptr, sizeof(ki_structsize));
         if (ki_structsize < 467 || ptr + ki_structsize > end)
             break;
-        pid_t ki_pid = *(const pid_t *)(ptr + 72);
+        pid_t ki_pid = 0;
+        memcpy(&ki_pid, ptr + 72, sizeof(ki_pid));
         char tdname[24];
         memcpy(tdname, ptr + 447, 19);
         tdname[19] = '\0';
@@ -101,10 +103,12 @@ static inline int vmch_proc_find_any_substr(const char *const *needles, size_t c
     int found = 0;
     const uint8_t *end = buf + buf_size;
     for (const uint8_t *ptr = buf; ptr + 4 <= end && !found;) {
-        int ki_structsize = *(const int *)ptr;
+        int ki_structsize = 0;
+        memcpy(&ki_structsize, ptr, sizeof(ki_structsize));
         if (ki_structsize < 467 || ptr + ki_structsize > end)
             break;
-        pid_t ki_pid = *(const pid_t *)(ptr + 72);
+        pid_t ki_pid = 0;
+        memcpy(&ki_pid, ptr + 72, sizeof(ki_pid));
         char tdname[24];
         memcpy(tdname, ptr + 447, 19);
         tdname[19] = '\0';
@@ -115,7 +119,8 @@ static inline int vmch_proc_find_any_substr(const char *const *needles, size_t c
         for (size_t i = 0; i < count; i++) {
             if (vmch_str_icontains(tdname, needles[i])) {
                 if (matched_out && matched_len > 0) {
-                    snprintf(matched_out, matched_len, "%s", tdname);
+                    snprintf(matched_out, matched_len, "%.*s",
+                             (int)(matched_len - 1), tdname);
                 }
                 found = 1;
                 break;

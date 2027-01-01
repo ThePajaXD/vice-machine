@@ -101,9 +101,40 @@ RUNNER_TEST_C = r"""
 #include "vice_runner.c"
 #undef main
 
+static uint8_t g_mock_kprocs[2 * 512];
+static int g_mock_sysctl_enomem_once = 0;
+
+static void init_mock_kprocs(void) {
+    memset(g_mock_kprocs, 0, sizeof(g_mock_kprocs));
+    int sz = 512;
+    pid_t p1 = 4242, p2 = 4243;
+    memcpy(g_mock_kprocs, &sz, sizeof(sz));
+    memcpy(g_mock_kprocs + 72, &p1, sizeof(p1));
+    memcpy(g_mock_kprocs + 447, "ftpsrv.elf", 10);
+    memcpy(g_mock_kprocs + 512, &sz, sizeof(sz));
+    memcpy(g_mock_kprocs + 512 + 72, &p2, sizeof(p2));
+    memcpy(g_mock_kprocs + 512 + 447, "wheelpad-ffb", 12);
+}
+
 int sysctl(const int *a, unsigned int b, void *c, size_t *d, const void *e, size_t f) {
-    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
-    return -1;
+    (void)a; (void)b; (void)e; (void)f;
+    if (!d) return -1;
+    if (c == NULL) {
+        *d = sizeof(g_mock_kprocs);
+        return 0;
+    }
+    if (g_mock_sysctl_enomem_once) {
+        g_mock_sysctl_enomem_once = 0;
+        errno = ENOMEM;
+        return -1;
+    }
+    if (*d < sizeof(g_mock_kprocs)) {
+        errno = ENOMEM;
+        return -1;
+    }
+    memcpy(c, g_mock_kprocs, sizeof(g_mock_kprocs));
+    *d = sizeof(g_mock_kprocs);
+    return 0;
 }
 intptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym) { (void)pid; (void)handle; (void)sym; return 0; }
 uint32_t kernel_get_fw_version(void) { return 0x13600007u; }
@@ -163,6 +194,17 @@ int main(void) {
     assert(extract_json_int(cfg, "neg", 0) == -5);
     assert(extract_json_bool(cfg, "skip_hen", 1) == 0);
 
+    /* 5. vmch_proc.h KERN_PROC_ALL lookup + ENOMEM retry path (alignment-safe) */
+    init_mock_kprocs();
+    g_mock_sysctl_enomem_once = 1;
+    assert(vmch_proc_find_exact("ftpsrv.elf") == 4242);
+    char matched[16] = {0};
+    assert(has_active_session_process(matched, sizeof(matched)));
+    assert(strcmp(matched, "ftpsrv.elf") == 0);
+    const char *wp[1] = { "wheelpad" };
+    assert(vmch_proc_find_any_substr(wp, 1, matched, sizeof(matched)));
+    assert(strcmp(matched, "wheelpad-ffb") == 0);
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -180,7 +222,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.5.8"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.5.9"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(

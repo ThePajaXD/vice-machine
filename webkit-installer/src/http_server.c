@@ -167,7 +167,7 @@ static void touch_flag_if_clean(const char *path, const char *conflict1, const c
 }
 
 /* Zero-PC first-time setup: create /data/vice_machine/{profiles,payloads},
- * /data/viceFx, and /data/ps5-vrr-unlock, seeding default config.json, 4
+ * /data/viceFx, and /data/ps5-vrr-unlock, seeding default config.json, 5
  * profile templates, surgical Game graphics (7 rows), payload_sources.json,
  * and VRR lfc-takeover without touching any existing user configuration. */
 static void bootstrap_vice_machine_data_dir(void) {
@@ -271,7 +271,8 @@ enum MHD_Result http_on_request(void *cls, struct MHD_Connection *conn,
             int n = snprintf(body, sizeof(body),
                              "{\"present\":%d,\"downloaded\":%d,\"failed\":%d,\"offline\":%d}\n",
                              stats.present, stats.downloaded, stats.failed, stats.offline);
-            resp = MHD_create_response_from_buffer((size_t)(n > 0 ? n : 0), body,
+            size_t blen = (n > 0) ? ((size_t)n < sizeof(body) ? (size_t)n : sizeof(body) - 1) : 0;
+            resp = MHD_create_response_from_buffer(blen, body,
                                                    MHD_RESPMEM_MUST_COPY);
             MHD_add_response_header(resp, "Content-Type", "application/json");
             http_status = MHD_HTTP_OK;

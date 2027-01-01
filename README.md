@@ -16,7 +16,7 @@ Standalone offline PS5 WebKit Home Screen launcher and profile kit for **GTA VI 
    ```text
    https://raw.githubusercontent.com/ThePajaXD/vice-machine/main/pldmgr/payloads.json
    ```
-2. Install and run **`ViceMachine_WebKit_v0.5.1.elf`** once (or run `vice-machine-webkit-host.py` from PC).
+2. Install and run **`ViceMachine_WebKit_v0.5.9.elf`** once (or run `vice-machine-webkit-host.py` from PC).
 3. On first install, Vice Machine automatically:
    - Creates `/data/vice_machine/` (`config.json`, `payload_sources.json`, and 5 profiles), `/data/viceFx/ps5-fg-game-graphics.txt` (7 surgical rows for Base PS5 `1080p→1440p`), and `/data/ps5-vrr-unlock/lfc-takeover` without overwriting any existing user files.
    - Reuses any payloads already installed in `/data/pldmgr/payloads/` (read-only) and downloads only missing base ELFs (`ftpsrv`, `kstuff`, `OnionHEN`, `vrr-on`, `ps5-vicefx`, `ps5debug-NG`, `pldmgr`, `vicetuner`, and `wheelpad.elf` from `ps5-g29-ffb`) natively over PS5 HTTPS (`libSceHttp2`, offline-safe).
@@ -44,7 +44,7 @@ Standalone offline PS5 WebKit Home Screen launcher and profile kit for **GTA VI 
 | **[ThePajaXD/ps5-g29-ffb](https://github.com/ThePajaXD/ps5-g29-ffb)** | **Official Driving / FFB Module** — Native Logitech G29 Force Feedback, 24-class GTA VI 6-DOF read-only telemetry, Clutch Handbrake (`R1`), and live Web Cockpit (`:26452`) powering Profile `05` |
 | **[ThePajaXD/ps5-freesync-vrr-unlock](https://github.com/ThePajaXD/ps5-freesync-vrr-unlock)** | **VRR / FreeSync LFC Module** — HDMI 2.0(b) FreeSync & LFC stabilizer (`vrr-on.elf`) used across Profiles `01`–`05` |
 
-## Highlights (`v0.5.7`)
+## Highlights (`v0.5.9`)
 
 - **Minimalist 5-icon monochrome UI:** Pure inline SVG icons including dedicated **Conducción (`G29 · FFB`)** tile (zero PNG bitmap decoding, zero CSS transitions, 10 Hz DualSense polling stopped on launch, max 8 DOM log lines) for minimal PS5 WebKit RAM pressure.
 - **Zero-PC bootstrap & `/data/pldmgr/` auto-resolution:** Embedded templates + read-only fallback into `/data/pldmgr/payloads/{local,*,repo}` + native `libSceHttp2` missing-payload sync.
@@ -74,7 +74,7 @@ Standalone offline PS5 WebKit Home Screen launcher and profile kit for **GTA VI 
 
 ## Repository Layout
 
-- `webkit-installer/` — Native PS5 installer (`VMCH00001`, `:18184`), `payload_fetcher.c` (`libSceHttp2`), minimalist 4-icon launcher UI, 64 KiB streaming `vice_runner.c`, and build/test tooling.
+- `webkit-installer/` — Native PS5 installer (`VMCH00001`, `:18184`), `payload_fetcher.c` (`libSceHttp2` + FIPS 180-4 SHA-256), minimalist 5-icon launcher UI, 64 KiB streaming `vice_runner.c`, and build/ASan+UBSan test tooling.
 - `profiles/` — Default `config.json`, editable FW `13.60`-safe profiles (`01`–`05`), and `profiles/defaults/` (`ps5-fg-game-graphics.txt`, `payload_sources.json`).
 - `pldmgr/payloads.json` — Auto-updated Payload Manager custom repository manifest.
 - `tools/vice-sync` — Stdlib Python companion CLI + unit test suite (`tools/test_vice_sync.py`) + opt-in presets (`tools/presets/`).

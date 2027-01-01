@@ -81,8 +81,8 @@ static const PayloadSource k_default_sources[] = {
       "https://github.com/HSgod/ViceTuner/releases/download/v2.4.4/ViceTuner_v2.4.4.elf",
       "ec3637ce619dadb31b15e117c5bb8e8ac5e974dfebf4fa6d5f79ea151549447c" },
     { "wheelpad.elf",
-      "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.1/wheelpad-ffb.elf",
-      "15fe3cf9abc001800f4cdfdc81949c99755741b1ff8829f580fba1219eedb8ce" },
+      "https://github.com/ThePajaXD/ps5-g29-ffb/releases/download/v0.4.2/wheelpad-ffb.elf",
+      "b4cf3b3f71082f2f57f0719a1b5fd6f75cfaeb4913c24a0dd4cf950d58dd1257" },
 };
 
 /* Minimal clean-room FIPS 180-4 SHA-256 for streaming payload integrity verification. */

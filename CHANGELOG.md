@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.5.9] — 2027-01-01
+### Stable Release: ASan+UBSan CI, Strict Buffer Safety & `ps5-g29-ffb v0.4.2`
+- **Host ASan + UBSan C Unit Tests (`webkit-installer/tools/test_c_sanitizers.py`):** Added automated `-fsanitize=address,undefined -Wall -Wextra -Werror` test suite in `validate.yml` covering FIPS 180-4 SHA-256 vectors, filename/stem matching, JSON parsing, `@if-fw` BCD decoding, ViceFX status parsing, and `vmch_proc.h` `KERN_PROC_ALL` + `ENOMEM` retry lookup.
+- **Buffer & Alignment Hardening (`payload_fetcher.c`, `vice_runner.c`, `vmch_proc.h`, `http_server.c`):** Eliminated all GCC `-Werror=format-truncation` path-formatting edges with explicit truncation checks and enlarged path buffers, replaced raw casts in `vmch_proc.h` with alignment-safe `memcpy`, bounded `matched_out` and `ROUTE_SYNC_PAYLOADS` response lengths, and enlarged `slot_val` (`VMCH_SLOT_LEN`) and `bad_crit` (`256`).
+- **Pinned Ecosystem Sync:** Updated `wheelpad.elf` source & pinned SHA-256 to **[ps5-g29-ffb v0.4.2](https://github.com/ThePajaXD/ps5-g29-ffb/releases/tag/v0.4.2)** and refreshed `README.md` / `README.es.md` for `v0.5.9`.
+
 ## [0.5.8] — 2026-12-31
 ### Security, Stability & Ecosystem Hardening
 - **Cryptographic SHA-256 verification in `payload_fetcher.c`:** Clean-room streaming FIPS 180-4 SHA-256 checks every on-console HTTPS download against pinned digests in `payload_sources.json` (`schema v2`); relaxed-CA retry is strictly gated on a valid pinned SHA-256, and `stem_matches_local()` now resolves `wheelpad*.elf` and generic stems in `/data/pldmgr/payloads/`.
