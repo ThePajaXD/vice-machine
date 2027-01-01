@@ -908,7 +908,7 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         if (*arg && is_safe_title_id(arg)) {
-            snprintf(launch_title, title_len, "%s", arg);
+            snprintf(launch_title, title_len, "%.16s", arg);
         }
         if (!*launched_early && launch_title[0]) {
             uint64_t t_snap = mono_ms();
@@ -959,7 +959,7 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         while (*arg && isspace((unsigned char)*arg))
             arg++;
         if (is_safe_title_id(arg)) {
-            snprintf(launch_title, title_len, "%s", arg);
+            snprintf(launch_title, title_len, "%.16s", arg);
             *no_auto_launch = 0;
             run_log("directive @launch %s", launch_title);
         }
@@ -1633,7 +1633,8 @@ static int preflight_check_profile(const char *profile_path, const char *configu
             if (is_critical_elf(check_name) && !(skip_hen && is_hen_elf(check_name))) {
                 run_log("preflight abort critical=%s", check_name);
                 if (bad_crit_out && bad_crit_len > 0) {
-                    snprintf(bad_crit_out, bad_crit_len, "%s", check_name);
+                    snprintf(bad_crit_out, bad_crit_len, "%.*s",
+                             (int)(bad_crit_len - 1), check_name);
                 }
                 fclose(pf);
                 return -2;
@@ -1871,7 +1872,7 @@ int main(void) {
     fclose(pf);
 
     /* Pre-flight validation before running any ELF in the chain */
-    char bad_crit[128] = {0};
+    char bad_crit[256] = {0};
     int missing_opt = 0;
     int has_leonida = 0;
     int has_vicefx = 0;
