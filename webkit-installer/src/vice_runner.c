@@ -537,9 +537,9 @@ static int payload_stem_matches(const char *wanted, const char *cand) {
 static int check_pldmgr_leaf_dir(const char *leaf_dir, const char *wanted,
                                  char *best_path, size_t best_len,
                                  char *best_name, size_t best_name_len) {
-    char meta_path[384];
-    snprintf(meta_path, sizeof(meta_path), "%s/meta.json", leaf_dir);
-    FILE *mf = fopen(meta_path, "rb");
+    char meta_path[512];
+    int mn = snprintf(meta_path, sizeof(meta_path), "%s/meta.json", leaf_dir);
+    FILE *mf = (mn > 0 && (size_t)mn < sizeof(meta_path)) ? fopen(meta_path, "rb") : NULL;
     if (mf) {
         char mbuf[2048];
         size_t n = fread(mbuf, 1, sizeof(mbuf) - 1, mf);
@@ -548,12 +548,16 @@ static int check_pldmgr_leaf_dir(const char *leaf_dir, const char *wanted,
         char mfile[128];
         if (extract_json_string(mbuf, "filename", mfile, sizeof(mfile)) &&
             payload_stem_matches(wanted, mfile)) {
-            char cand_path[448];
-            snprintf(cand_path, sizeof(cand_path), "%s/%s", leaf_dir, mfile);
-            if (validate_elf_header_file(cand_path) == 0) {
-                snprintf(best_path, best_len, "%s", cand_path);
-                if (best_name && best_name_len > 0)
-                    snprintf(best_name, best_name_len, "%s", mfile);
+            char cand_path[768];
+            int cn = snprintf(cand_path, sizeof(cand_path), "%s/%s", leaf_dir, mfile);
+            if (cn > 0 && (size_t)cn < sizeof(cand_path) && (size_t)cn < best_len &&
+                validate_elf_header_file(cand_path) == 0) {
+                memcpy(best_path, cand_path, (size_t)cn + 1);
+                if (best_name && best_name_len > 0) {
+                    size_t mlen = strlen(mfile);
+                    if (mlen < best_name_len)
+                        memcpy(best_name, mfile, mlen + 1);
+                }
                 return 1;
             }
         }
@@ -568,13 +572,18 @@ static int check_pldmgr_leaf_dir(const char *leaf_dir, const char *wanted,
         const char *name = ent->d_name;
         if (!payload_stem_matches(wanted, name))
             continue;
-        char cand_path[448];
-        snprintf(cand_path, sizeof(cand_path), "%s/%s", leaf_dir, name);
+        size_t nlen = strlen(name);
+        if (nlen >= best_name_len)
+            continue;
+        char cand_path[768];
+        int cn = snprintf(cand_path, sizeof(cand_path), "%s/%s", leaf_dir, name);
+        if (cn < 0 || (size_t)cn >= sizeof(cand_path) || (size_t)cn >= best_len)
+            continue;
         if (validate_elf_header_file(cand_path) != 0)
             continue;
         if (!best_name[0] || strcmp(name, best_name) > 0) {
-            snprintf(best_path, best_len, "%s", cand_path);
-            snprintf(best_name, best_name_len, "%s", name);
+            memcpy(best_path, cand_path, (size_t)cn + 1);
+            memcpy(best_name, name, nlen + 1);
             found = 1;
         }
     }
@@ -589,7 +598,7 @@ static int scan_pldmgr_parent(const char *parent_dir, const char *wanted,
     DIR *dp = opendir(parent_dir);
     if (!dp)
         return 0;
-    char best_path[448] = {0};
+    char best_path[768] = {0};
     char best_name[128] = {0};
     struct dirent *ent;
     while ((ent = readdir(dp)) != NULL) {
@@ -599,26 +608,33 @@ static int scan_pldmgr_parent(const char *parent_dir, const char *wanted,
         if (skip_local_repo && (strcmp(dname, "local") == 0 || strcmp(dname, "repo") == 0))
             continue;
         char sub[384];
-        snprintf(sub, sizeof(sub), "%s/%s", parent_dir, dname);
+        int sn = snprintf(sub, sizeof(sub), "%s/%s", parent_dir, dname);
+        if (sn < 0 || (size_t)sn >= sizeof(sub))
+            continue;
         struct stat st;
         if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode))
             continue;
-        char leaf_path[448] = {0};
+        char leaf_path[768] = {0};
         char leaf_name[128] = {0};
         if (check_pldmgr_leaf_dir(sub, wanted, leaf_path, sizeof(leaf_path),
                                   leaf_name, sizeof(leaf_name))) {
             if (!best_name[0] || strcmp(leaf_name, best_name) > 0) {
-                snprintf(best_path, sizeof(best_path), "%s", leaf_path);
-                snprintf(best_name, sizeof(best_name), "%s", leaf_name);
+                memcpy(best_path, leaf_path, strlen(leaf_path) + 1);
+                memcpy(best_name, leaf_name, strlen(leaf_name) + 1);
             }
         }
     }
     closedir(dp);
-    if (!best_path[0])
+    size_t bplen = strlen(best_path);
+    if (bplen == 0 || bplen >= out_len)
         return 0;
-    snprintf(out_path, out_len, "%s", best_path);
-    if (out_name && out_name_len > 0)
-        snprintf(out_name, out_name_len, "%s", best_name);
+    memcpy(out_path, best_path, bplen + 1);
+    if (out_name && out_name_len > 0) {
+        size_t bnlen = strlen(best_name);
+        if (bnlen >= out_name_len)
+            return 0;
+        memcpy(out_name, best_name, bnlen + 1);
+    }
     return 1;
 }
 
@@ -634,11 +650,15 @@ static int resolve_payload_path(const char *wanted, char *out_path, size_t out_l
         return 0;
 
     char direct[320];
-    snprintf(direct, sizeof(direct), "%s/payloads/%s", VMCH_DATA_DIR, wanted);
-    if (validate_elf_header_file(direct) == 0) {
-        snprintf(out_path, out_len, "%s", direct);
+    int dn = snprintf(direct, sizeof(direct), "%s/payloads/%s", VMCH_DATA_DIR, wanted);
+    if (dn > 0 && (size_t)dn < sizeof(direct) && (size_t)dn < out_len &&
+        validate_elf_header_file(direct) == 0) {
+        size_t wlen = strlen(wanted);
+        if (out_name && out_name_len > 0 && wlen >= out_name_len)
+            return 0;
+        memcpy(out_path, direct, (size_t)dn + 1);
         if (out_name && out_name_len > 0)
-            snprintf(out_name, out_name_len, "%s", wanted);
+            memcpy(out_name, wanted, wlen + 1);
         return 1;
     }
 
@@ -649,8 +669,12 @@ static int resolve_payload_path(const char *wanted, char *out_path, size_t out_l
                            out_path, out_len, found_name, sizeof(found_name)) ||
         scan_pldmgr_parent(VMCH_PLDMGR_PAYLOADS_DIR "/repo", wanted, 0,
                            out_path, out_len, found_name, sizeof(found_name))) {
-        if (out_name && out_name_len > 0)
-            snprintf(out_name, out_name_len, "%s", found_name);
+        if (out_name && out_name_len > 0) {
+            size_t flen = strlen(found_name);
+            if (flen >= out_name_len)
+                return 0;
+            memcpy(out_name, found_name, flen + 1);
+        }
         if (out_from_pldmgr) *out_from_pldmgr = 1;
         return 1;
     }
@@ -662,13 +686,17 @@ static int resolve_payload_path(const char *wanted, char *out_path, size_t out_l
  * then fallback to /data/pldmgr/payloads/ (e.g. local/leonida/). */
 static int resolve_leonida_elf(const char *configured, char *out_path, size_t out_len,
                                char *out_name, size_t out_name_len) {
-    char path[448];
+    char path[512];
     if (configured && configured[0] && is_safe_filename(configured)) {
-        snprintf(path, sizeof(path), "%s/payloads/%s", VMCH_DATA_DIR, configured);
-        if (validate_elf_header_file(path) == 0) {
-            snprintf(out_path, out_len, "%s", path);
+        int pn = snprintf(path, sizeof(path), "%s/payloads/%s", VMCH_DATA_DIR, configured);
+        if (pn > 0 && (size_t)pn < sizeof(path) && (size_t)pn < out_len &&
+            validate_elf_header_file(path) == 0) {
+            size_t clen = strlen(configured);
+            if (out_name && out_name_len > 0 && clen >= out_name_len)
+                return 0;
+            memcpy(out_path, path, (size_t)pn + 1);
             if (out_name && out_name_len > 0)
-                snprintf(out_name, out_name_len, "%s", configured);
+                memcpy(out_name, configured, clen + 1);
             return 1;
         }
     }
@@ -683,18 +711,29 @@ static int resolve_leonida_elf(const char *configured, char *out_path, size_t ou
             const char *name = ent->d_name;
             if (!is_safe_filename(name) || !is_leonida_loader_name(name) || is_backup_elf_name(name))
                 continue;
-            snprintf(path, sizeof(path), "%s/%s", dir_path, name);
+            size_t nlen = strlen(name);
+            if (nlen >= sizeof(best))
+                continue;
+            int pn = snprintf(path, sizeof(path), "%s/%s", dir_path, name);
+            if (pn < 0 || (size_t)pn >= sizeof(path))
+                continue;
             if (validate_elf_header_file(path) != 0)
                 continue;
             if (!best[0] || strcmp(name, best) > 0) {
-                snprintf(best, sizeof(best), "%s", name);
+                memcpy(best, name, nlen + 1);
             }
         }
         closedir(dp);
         if (best[0]) {
-            snprintf(out_path, out_len, "%s/%s", dir_path, best);
-            if (out_name && out_name_len > 0)
-                snprintf(out_name, out_name_len, "%s", best);
+            int on = snprintf(out_path, out_len, "%s/%s", dir_path, best);
+            if (on < 0 || (size_t)on >= out_len)
+                return 0;
+            if (out_name && out_name_len > 0) {
+                size_t blen = strlen(best);
+                if (blen >= out_name_len)
+                    return 0;
+                memcpy(out_name, best, blen + 1);
+            }
             return 1;
         }
     }
@@ -1041,7 +1080,7 @@ static void load_config(char *default_profile, size_t prof_len,
         snprintf(default_profile, prof_len, "%s", tmp);
     }
     if (extract_json_string(buf, "auto_launch_title", tmp, sizeof(tmp)) && is_safe_title_id(tmp)) {
-        snprintf(launch_title, title_len, "%s", tmp);
+        snprintf(launch_title, title_len, "%.16s", tmp);
     }
     if (extract_json_string(buf, "leonida_elf", tmp, sizeof(tmp)) && is_safe_filename(tmp)) {
         snprintf(leonida_elf, leonida_len, "%s", tmp);
@@ -1651,7 +1690,7 @@ int main(void) {
                 leonida_elf, sizeof(leonida_elf),
                 &launch_delay_sec, &fan_target_c, &skip_hen);
 
-    char slot_val[96];
+    char slot_val[VMCH_SLOT_LEN];
     read_slot_value(slot_val, sizeof(slot_val));
     int is_action = (strncmp(slot_val, "ACTION:", 7) == 0);
     if (is_action) {

@@ -303,14 +303,16 @@ static int exists_in_pldmgr_parent(const char *parent_dir, const char *wanted, i
         if (skip_lr && (strcmp(ent->d_name, "local") == 0 || strcmp(ent->d_name, "repo") == 0))
             continue;
         char sub[384];
-        snprintf(sub, sizeof(sub), "%s/%s", parent_dir, ent->d_name);
+        int sub_n = snprintf(sub, sizeof(sub), "%s/%s", parent_dir, ent->d_name);
+        if (sub_n < 0 || (size_t)sub_n >= sizeof(sub)) continue;
         DIR *subp = opendir(sub);
         if (!subp) continue;
         struct dirent *sent;
         while ((sent = readdir(subp)) != NULL) {
             if (!stem_matches_local(wanted, sent->d_name)) continue;
-            char full[448];
-            snprintf(full, sizeof(full), "%s/%s", sub, sent->d_name);
+            char full[768];
+            int full_n = snprintf(full, sizeof(full), "%s/%s", sub, sent->d_name);
+            if (full_n < 0 || (size_t)full_n >= sizeof(full)) continue;
             if (is_valid_elf64_file(full)) {
                 found = 1;
                 break;
@@ -453,7 +455,12 @@ static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, cons
     }
 
     char part_path[384];
-    snprintf(part_path, sizeof(part_path), "%s.part", dst_path);
+    int part_n = snprintf(part_path, sizeof(part_path), "%s.part", dst_path);
+    if (part_n < 0 || (size_t)part_n >= sizeof(part_path)) {
+        sceHttp2DeleteRequest(req_id);
+        if (temp_tmpl >= 0) sceHttp2DeleteTemplate(temp_tmpl);
+        return -ENAMETOOLONG;
+    }
     FILE *out = fopen(part_path, "wb");
     if (!out) {
         sceHttp2DeleteRequest(req_id);
