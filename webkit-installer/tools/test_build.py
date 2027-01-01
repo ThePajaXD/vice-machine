@@ -187,6 +187,7 @@ def main():
         assert_not_contains(ppath, "pldmgr.elf")
     # Profile 06 QSSR must never load ViceFX/ViceTuner (0x8F6B000 code-cave collision)
     p06 = os.path.join(profiles_dir, "06_qssr_experimental.txt")
+    assert_contains(p06, "leonida-ee.elf")
     assert_contains(p06, "VI.QSSR.elf")
     assert_not_contains(p06, "ps5-vicefx.elf")
     assert_not_contains(p06, "vicetuner.elf")

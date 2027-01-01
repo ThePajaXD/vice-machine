@@ -2,6 +2,11 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.8] — 2027-01-01
+### QSSR + Leonida Enhanced Edition `v3.4.0` (`120 Hz` + Shared In-Game Menu)
+- **Profile 06 Upgraded (`06_qssr_experimental.txt`):** Pairs `leonida-ee.elf` (`v3.4.0`, pinned SHA-256 `5994fbde...`) with `VI.QSSR.elf` (`b12`) for **120 Hz + 60/40 FPS**, shared **Settings → Display → Upscaling** QSSR controls, and native `LEONIDA`/`LEONIDA PLAY` tabs with zero `ps5debug-NG`, `ViceFX`, or `OnionHEN`.
+- **Conflict-Free UDP Lock Guards (`vice_runner.c`):** Detects `leonida-ee` (`127.0.0.1:47991`) to skip overlapping XML patches automatically and detects `VI.QSSR` (`127.0.0.1:47992`) for guaranteed sandbox PRX staging.
+
 ## [0.6.7] — 2027-01-01
 ### Full Developer Mode (`klogsrv` + `--dev-mode on/off` + `--klog`)
 - **Pinned `klogsrv.elf` (`ps5-payload-dev/klogsrv v0.9`, `:3232`):** Added to `payload_sources.json` + `payload_fetcher.c` and auto-launched alongside `pldmgr.elf` & `ps5debug-NG.elf` ONLY when `"dev_mode": true` (clean daily profiles keep `dev_mode: false`).

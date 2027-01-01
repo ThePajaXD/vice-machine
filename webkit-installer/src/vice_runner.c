@@ -61,6 +61,8 @@
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
 #define VMCH_PS5DEBUG_PORT 744
 #define VMCH_KLOG_PORT 3232
+#define VMCH_LEONIDA_EE_UDP_PORT 47991
+#define VMCH_VI_QSSR_UDP_PORT 47992
 #define VMCH_FAN_DEVICE "/dev/icc_fan"
 #define VMCH_FAN_OPEN_FLAGS 0x10002
 #define VMCH_FAN_GET_AUTOSERVO 0xC01C8F08UL
@@ -1720,10 +1722,25 @@ static int copy_file_stream(const char *src_path, const char *dst_path, mode_t m
  * (ENOENT) unless /data/VI-QSSR/ exists in the sandbox tmpfs. Copying the PRX
  * right after sceLncUtilLaunchApp() resolves 0x80020002 cleanly with zero
  * extra daemons and auto-cleans when the game exits. */
+static int is_udp_loopback_bound(uint16_t port) {
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0)
+        return 0;
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = htons(port);
+    int rc = bind(fd, (struct sockaddr *)&sa, sizeof(sa));
+    int occupied = (rc < 0 && errno == EADDRINUSE);
+    close(fd);
+    return occupied;
+}
+
 static void stage_qssr_prx_in_sandbox(const char *title_id) {
     if (!title_id || !is_safe_title_id(title_id))
         return;
-    if (!is_process_running("VI.QSSR"))
+    if (!is_process_running("VI.QSSR") && !is_udp_loopback_bound(VMCH_VI_QSSR_UDP_PORT))
         return;
 
     static const char *const rel_dirs[] = { "VI-QSSR", "QSSR" };
@@ -1782,8 +1799,8 @@ static void stage_qssr_prx_in_sandbox(const char *title_id) {
 static void apply_native_xml_patches_if_needed(const char *title_id) {
     if (!title_id || !is_safe_title_id(title_id))
         return;
-    if (is_process_running("onionhen")) {
-        run_log_fast("xml_patch skip: OnionHEN active");
+    if (is_process_running("onionhen") || is_udp_loopback_bound(VMCH_LEONIDA_EE_UDP_PORT)) {
+        run_log_fast("xml_patch skip: external patcher active (onionhen/leonida-ee)");
         return;
     }
 

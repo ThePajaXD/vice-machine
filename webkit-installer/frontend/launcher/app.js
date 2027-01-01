@@ -80,8 +80,8 @@
     {
       id: '06_qssr_experimental.txt',
       name: 'QSSR',
-      tag: 'Exp · Base',
-      desc: 'VI.QSSR experimental (1080p→1440p, sin ViceFX, requiere tu PRX en /data/VI-QSSR/) → GTA VI',
+      tag: '120Hz · EE',
+      desc: 'VI.QSSR (1080p→1440p) + Leonida EE v3.4.0 (120Hz, 40/60 FPS, menú en Ajustes) → GTA VI',
       icon: [
         ['polygon', { points: '12 3 21 8 12 13 3 8 12 3' }],
         ['polyline', { points: '3 13 12 18 21 13' }],

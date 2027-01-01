@@ -1,9 +1,9 @@
-# Vice Machine (VMCH00001) — Profile 06: QSSR Experimental (Base PS5 FW 13.60)
-# Isolated from ViceFX/ViceTuner (zero 0x8F6B000 cave collision) and idle ps5debug-NG/pldmgr daemons.
-# Compatible with skip_hen=true: vice_runner keeps 70C fan watchdog + applies XML game patches (zero overlap).
-# Requirements:
-#   1) Your own libScePsmlMfsr2b.prx in /data/VI-QSSR/ (SDK-matched via QSSR.SDK.Matcher.elf if rc 80020063)
-#   2) If /data/VI-QSSR/payload.log reports rc 80020002, run ShadowMountPlus (1.7beta13b+) before GTA VI
+# Vice Machine (VMCH00001) — Profile 06: QSSR + Leonida EE (120Hz, Base PS5 FW 13.60)
+# Official companion pair: Leonida Enhanced Edition v3.4.0 (120Hz, 60/40 FPS, shared Settings -> Display ->
+# Upscaling menu, LEONIDA/LEONIDA PLAY tabs) + VI.QSSR b12 (1080p->1440p).
+# Isolated from ViceFX/ViceTuner (zero 0x8F6B000 collision) and idle ps5debug-NG/pldmgr daemons.
+# Vice Machine automatically bridges /data/VI-QSSR/libScePsmlMfsr2b.prx into GTA VI's sandbox (zero 80020002)
+# and skips overlapping XML patches whenever leonida-ee (:47991) is active.
 ftpsrv.elf
 !5000
 kstuff.elf
@@ -11,5 +11,7 @@ kstuff.elf
 OnionHEN.elf
 !3000
 vrr-on.elf
+!1000
+leonida-ee.elf
 !1000
 VI.QSSR.elf

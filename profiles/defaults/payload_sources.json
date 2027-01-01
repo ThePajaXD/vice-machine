@@ -63,6 +63,12 @@
       "sha256": "fbcb1f8e3ba0e25fd12bd87abbd3c33448cd9248eaf557f1b90c16eefe58962c"
     },
     {
+      "name": "leonida-ee.elf",
+      "critical": false,
+      "url": "https://github.com/lowbit/leonida-enhanced-edition/releases/download/v3.4.0/leonida-ee.elf",
+      "sha256": "5994fbde04a2a5e1a50f6e4f4d50e375d262ebe34827c6572c6fc8f7f4e029d1"
+    },
+    {
       "name": "klogsrv.elf",
       "critical": false,
       "url": "https://github.com/ps5-payload-dev/klogsrv/releases/download/v0.9/klogsrv-ps5.elf",
