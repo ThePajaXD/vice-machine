@@ -344,9 +344,17 @@ static int apply_fan_target_once(int target_c, int *out_prev_c, int *out_verifie
     return ok ? 0 : -4;
 }
 
+static volatile sig_atomic_t g_fan_stop = 0;
+
+static void on_fan_term(int sig) {
+    (void)sig;
+    g_fan_stop = 1;
+}
+
 /* Lightweight self-deduplicating 5-second watchdog daemon that keeps /dev/icc_fan
  * locked at target_c on non-ViceFX profiles (e.g. ViceTuner / Orbis OS with skip_hen).
- * Closes all inherited FDs (> 2) so libSceSystemService sockets never leak across fork(). */
+ * Closes all inherited FDs (> 2) and handles SIGTERM/SIGINT cleanly so Orbis OS
+ * shutdown/reboot never stalls on /dev/icc_fan. */
 static void start_fan_watchdog(int target_c) {
     if (target_c < VMCH_FAN_MIN_C || target_c > VMCH_FAN_MAX_C)
         return;
@@ -355,8 +363,12 @@ static void start_fan_watchdog(int target_c) {
         pid_t old = vmch_proc_find_exact(VMCH_FAN_DAEMON_NAME);
         if (old <= 0 || old == getpid())
             break;
-        kill(old, SIGKILL);
+        kill(old, SIGTERM);
         usleep(100000);
+        if (vmch_proc_find_exact(VMCH_FAN_DAEMON_NAME) == old) {
+            kill(old, SIGKILL);
+            usleep(100000);
+        }
     }
 
     if (g_log_fp)
@@ -389,13 +401,24 @@ static void start_fan_watchdog(int target_c) {
 #ifdef SYS_thr_set_name
     syscall(SYS_thr_set_name, -1, VMCH_FAN_DAEMON_NAME);
 #endif
+    g_fan_stop = 0;
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
+    signal(SIGTERM, on_fan_term);
+    signal(SIGINT, on_fan_term);
 
-    for (;;) {
-        apply_fan_target_once(target_c, NULL, NULL);
-        sleep(5);
+    int consec_fail = 0;
+    while (!g_fan_stop) {
+        if (apply_fan_target_once(target_c, NULL, NULL) == 0) {
+            consec_fail = 0;
+        } else if (++consec_fail >= 3) {
+            break;
+        }
+        for (int s = 0; s < 5 && !g_fan_stop; s++) {
+            sleep(1);
+        }
     }
+    _exit(0);
 }
 
 static int str_istarts_with(const char *s, const char *prefix);

@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.4] — 2027-01-01
+### Clean Orbis OS Reboot / Shutdown Stability (`FW 13.60`)
+- **Pinned `kstuff-ng-p2k v1.06.4` (`payload_sources.json`, `payload_fetcher.c`):** Upgrades from stock `kstuff-ng v1.06` (which had a confirmed FW `13.60` crash/shutdown regression, `EchoStretch/kstuff-ng#166`) to `Pharaoh2k/kstuff-ng-p2k v1.06.4` with full PS5 shutdown/Rest Mode lifecycle fixes (`#95`, `#171`, `#172`) and faster `11.60–13.60` FPKG boot.
+- **Clean `04_orbis_clean.txt` Profile:** Removed `ps5debug-NG.elf` kernel debug hooks from the clean Orbis OS profile (still available on demand via `pldmgr` or `ACTION:LEONIDA`), preventing Orbis OS reboot errors (`CE-108262-9` / storage repair).
+- **Graceful `vmch_fan` Shutdown (`vice_runner.c`):** Added `SIGTERM`/`SIGINT` signal handling, 1 s wake slices, and `/dev/icc_fan` error bail-out (`_exit(0)`) so the fan watchdog exits immediately during PS5 reboot/shutdown.
+
 ## [0.6.3] — 2027-01-01
 ### Hotfix: Native XML Patcher `eboot.bin` Readiness Detection
 - **Double-Fill `.text` Sentinel Check (`vice_runner.c`):** Fixed `xml_patch` timeout on real PS5 hardware where `0x400000` maps executable `.text` code rather than `\x7fELF`; replaced with double-fill (`0x5A`/`0xA5`) `mdbg_copyout` verification (also safely rejecting FW `>=14.00` locked execute-only pages) and widened `sceKernelGetAppInfo` buffer to `0x100` bytes. Covered by ASan + UBSan unit tests.

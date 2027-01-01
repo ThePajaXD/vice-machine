@@ -186,7 +186,7 @@ def main():
     assert_not_contains(p06, "vicetuner.elf")
     assert_not_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "pldmgr.elf")
     assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "ps5debug-NG.elf")
-    assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "ps5debug-NG.elf")
+    assert_not_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "ps5debug-NG.elf")
     assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "pldmgr.elf")
 
     # Enforce identical ViceFX Lite @mkdir/@rmdir directive sets across profiles 01, 03, 05
