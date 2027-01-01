@@ -41,6 +41,23 @@ int sceHttp2ReadData(int a, void *b, size_t c) { (void)a; (void)b; (void)c; retu
 
 #include "payload_fetcher.c"
 
+typedef struct {
+    int count;
+    uint64_t addrs[8];
+    size_t lens[8];
+    uint8_t first[8];
+} MockXmlWrites;
+
+static int mock_xml_write_cb(void *ctx, uint64_t addr, const uint8_t *bytes, size_t len) {
+    MockXmlWrites *w = (MockXmlWrites *)ctx;
+    if (w->count >= 8) return -1;
+    w->addrs[w->count] = addr;
+    w->lens[w->count] = len;
+    w->first[w->count] = len > 0 ? bytes[0] : 0;
+    w->count++;
+    return 0;
+}
+
 int main(void) {
     /* 1. FIPS 180-4 SHA-256 vectors (empty, short, 56-byte boundary, multi-block) */
     const char *inputs[4] = {
@@ -138,6 +155,12 @@ int sysctl(const int *a, unsigned int b, void *c, size_t *d, const void *e, size
 }
 intptr_t kernel_dynlib_dlsym(int pid, uint32_t handle, const char *sym) { (void)pid; (void)handle; (void)sym; return 0; }
 uint32_t kernel_get_fw_version(void) { return 0x13600007u; }
+uint64_t kernel_get_ucred_authid(pid_t pid) { (void)pid; return 0; }
+int32_t kernel_set_ucred_authid(pid_t pid, uint64_t authid) { (void)pid; (void)authid; return 0; }
+int32_t kernel_set_ucred_caps(pid_t pid, const uint8_t caps[16]) { (void)pid; (void)caps; return 0; }
+int mdbg_copyout(pid_t pid, intptr_t addr, void *buf, size_t len) { (void)pid; (void)addr; (void)buf; (void)len; return -1; }
+int mdbg_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len) { (void)pid; (void)buf; (void)addr; (void)len; return -1; }
+int sceKernelGetAppInfo(pid_t pid, vmch_app_info_t *info) { (void)pid; (void)info; return -1; }
 int sceKernelSendNotificationRequest(int a, notify_request_t *b, size_t c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; }
 int sceKernelLoadStartModule(const char *a, size_t b, const void *c, uint32_t d, const void *e, int *f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return -1; }
 int sceUserServiceInitialize(void *a) { (void)a; return 0; }
@@ -149,6 +172,23 @@ uint32_t sceLncUtilLaunchApp(const char *a, const char *b[], LncAppParam *c) { (
 int sceLncUtilGetAppIdOfRunningBigApp(void) { return -1; }
 int sceSystemServiceGetAppIdOfRunningBigApp(void) { return -1; }
 int sceSystemServiceKillApp(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+
+typedef struct {
+    int count;
+    uint64_t addrs[8];
+    size_t lens[8];
+    uint8_t first[8];
+} MockXmlWrites;
+
+static int mock_xml_write_cb(void *ctx, uint64_t addr, const uint8_t *bytes, size_t len) {
+    MockXmlWrites *w = (MockXmlWrites *)ctx;
+    if (w->count >= 8) return -1;
+    w->addrs[w->count] = addr;
+    w->lens[w->count] = len;
+    w->first[w->count] = len > 0 ? bytes[0] : 0;
+    w->count++;
+    return 0;
+}
 
 int main(void) {
     /* 1. Firmware BCD decoding & @if-fw directive parser */
@@ -205,6 +245,48 @@ int main(void) {
     assert(vmch_proc_find_any_substr(wp, 1, matched, sizeof(matched)));
     assert(strcmp(matched, "wheelpad-ffb") == 0);
 
+    /* 6. Native one-shot XML game patcher (vmch_xml_patch.h) */
+    const char *state_json =
+        "{\"version\":1,\"title_id\":\"PPSA38500\",\"enabled\":{"
+        "\"eboot.bin|Gore &amp; Limbs\":false,"
+        "\"eboot.bin|Gore & Limbs\":true,"
+        "\"eboot.bin|Skip intro logos\":true,"
+        "\"eboot.bin|Disabled Patch\":false,"
+        "\"eboot.bin|Future Build\":true}}";
+    const char *xml =
+        "<Patch><TitleID><ID>PPSA38500</ID></TitleID>"
+        "<Metadata Name=\"Gore &amp; Limbs\" AppVer=\"01.002.001\" AppElf=\"eboot.bin\">"
+        "<PatchList>"
+        "<Line Type=\"bytes\" Address=\"0x0643702e\" Value=\"ffffff7f\"/>"
+        "<Line Type=\"byte\" Address=\"0x0617a657\" Value=\"eb\"/>"
+        "</PatchList></Metadata>"
+        "<Metadata Name=\"Skip intro logos\" AppVer=\"01.002.001\" AppElf=\"eboot.bin\">"
+        "<PatchList>"
+        "<Line Type=\"bytes\" Address=\"0x04877f43\" Value=\"c7470801000000eb0f\"/>"
+        "</PatchList></Metadata>"
+        "<Metadata Name=\"Disabled Patch\" AppVer=\"01.002.001\" AppElf=\"eboot.bin\">"
+        "<PatchList><Line Type=\"bytes\" Address=\"0x00500000\" Value=\"9090\"/></PatchList></Metadata>"
+        "<Metadata Name=\"Future Build\" AppVer=\"01.003.001\" AppElf=\"eboot.bin\">"
+        "<PatchList><Line Type=\"bytes\" Address=\"0x00500010\" Value=\"9090\"/></PatchList></Metadata>"
+        "</Patch>";
+    MockXmlWrites mw;
+    memset(&mw, 0, sizeof(mw));
+    VmchXmlPatchStats xst;
+    assert(vmch_xml_apply_buffer(xml, state_json, "01.002.001", mock_xml_write_cb, &mw, &xst) == 0);
+    assert(xst.patches_matched == 2 && xst.lines_applied == 3 && xst.lines_failed == 0);
+    assert(mw.count == 3);
+    assert(mw.addrs[0] == 0x0643702eULL && mw.lens[0] == 4 && mw.first[0] == 0xff);
+    assert(mw.addrs[1] == 0x0617a657ULL && mw.lens[1] == 1 && mw.first[1] == 0xeb);
+    assert(mw.addrs[2] == 0x04877f43ULL && mw.lens[2] == 9 && mw.first[2] == 0xc7);
+
+    /* Reject out-of-range low address (< 0x400000) */
+    const char *bad_xml =
+        "<Patch><Metadata Name=\"Skip intro logos\" AppVer=\"01.002.001\" AppElf=\"eboot.bin\">"
+        "<Line Type=\"bytes\" Address=\"0x00001000\" Value=\"90\"/></Metadata></Patch>";
+    memset(&mw, 0, sizeof(mw));
+    assert(vmch_xml_apply_buffer(bad_xml, state_json, "01.002.001", mock_xml_write_cb, &mw, &xst) != 0);
+    assert(mw.count == 0 && xst.lines_failed == 1);
+
     printf("PASS vice_runner ASan+UBSan unit tests\n");
     return 0;
 }
@@ -222,7 +304,7 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "vicemachine_version.h").write_text(
-            '#pragma once\n#define VMCH_FULL_VERSION "0.5.9"\n#define VMCH_BUILD_TIME "test"\n',
+            '#pragma once\n#define VMCH_FULL_VERSION "0.6.0"\n#define VMCH_BUILD_TIME "test"\n',
             encoding="utf-8",
         )
         (tmp_path / "sys" / "sysctl.h").write_text(
@@ -231,9 +313,18 @@ def main() -> int:
             encoding="utf-8",
         )
         (tmp_path / "ps5" / "kernel.h").write_text(
-            "#pragma once\n#include <stdint.h>\n"
+            "#pragma once\n#include <stdint.h>\n#include <unistd.h>\n"
             "intptr_t kernel_dynlib_dlsym(int, uint32_t, const char *);\n"
-            "uint32_t kernel_get_fw_version(void);\n",
+            "uint32_t kernel_get_fw_version(void);\n"
+            "uint64_t kernel_get_ucred_authid(pid_t);\n"
+            "int32_t kernel_set_ucred_authid(pid_t, uint64_t);\n"
+            "int32_t kernel_set_ucred_caps(pid_t, const uint8_t[16]);\n",
+            encoding="utf-8",
+        )
+        (tmp_path / "ps5" / "mdbg.h").write_text(
+            "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n#include <unistd.h>\n"
+            "int mdbg_copyout(pid_t, intptr_t, void *, size_t);\n"
+            "int mdbg_copyin(pid_t, const void *, intptr_t, size_t);\n",
             encoding="utf-8",
         )
 

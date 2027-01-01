@@ -16,7 +16,7 @@ Standalone offline PS5 WebKit Home Screen launcher and profile kit for **GTA VI 
    ```text
    https://raw.githubusercontent.com/ThePajaXD/vice-machine/main/pldmgr/payloads.json
    ```
-2. Install and run **`ViceMachine_WebKit_v0.5.9.elf`** once (or run `vice-machine-webkit-host.py` from PC).
+2. Install and run **`ViceMachine_WebKit_v0.6.0.elf`** once (or run `vice-machine-webkit-host.py` from PC).
 3. On first install, Vice Machine automatically:
    - Creates `/data/vice_machine/` (`config.json`, `payload_sources.json`, and 5 profiles), `/data/viceFx/ps5-fg-game-graphics.txt` (7 surgical rows for Base PS5 `1080p→1440p`), and `/data/ps5-vrr-unlock/lfc-takeover` without overwriting any existing user files.
    - Reuses any payloads already installed in `/data/pldmgr/payloads/` (read-only) and downloads only missing base ELFs (`ftpsrv`, `kstuff`, `OnionHEN`, `vrr-on`, `ps5-vicefx`, `ps5debug-NG`, `pldmgr`, `vicetuner`, and `wheelpad.elf` from `ps5-g29-ffb`) natively over PS5 HTTPS (`libSceHttp2`, offline-safe).
@@ -44,7 +44,9 @@ Standalone offline PS5 WebKit Home Screen launcher and profile kit for **GTA VI 
 | **[ThePajaXD/ps5-g29-ffb](https://github.com/ThePajaXD/ps5-g29-ffb)** | **Official Driving / FFB Module** — Native Logitech G29 Force Feedback, 24-class GTA VI 6-DOF read-only telemetry, Clutch Handbrake (`R1`), and live Web Cockpit (`:26452`) powering Profile `05` |
 | **[ThePajaXD/ps5-freesync-vrr-unlock](https://github.com/ThePajaXD/ps5-freesync-vrr-unlock)** | **VRR / FreeSync LFC Module** — HDMI 2.0(b) FreeSync & LFC stabilizer (`vrr-on.elf`) used across Profiles `01`–`05` |
 
-## Highlights (`v0.5.9`)
+## Highlights (`v0.6.0`)
+
+- **Native One-Shot XML Patcher & Ultra-Lean Gaming Profiles:** With `"skip_hen": true` in `config.json`, `vice_runner` skips `OnionHEN` (~37 MB / `!3000 ms`), preserves native `70 °C` fan control, and applies your enabled XML game patches (verified by Title ID + `AppVer` + `mdbg_copyin` readback) in `< 50 ms` with **zero resident RAM**; gaming profiles (`01`/`02`/`05`) also omit idle `ps5debug-NG`/`pldmgr` daemons (kept on `04 Orbis OS` and loaded on-demand by `ACTION:LEONIDA`).
 
 - **Minimalist 5-icon monochrome UI:** Pure inline SVG icons including dedicated **Conducción (`G29 · FFB`)** tile (zero PNG bitmap decoding, zero CSS transitions, 10 Hz DualSense polling stopped on launch, max 8 DOM log lines) for minimal PS5 WebKit RAM pressure.
 - **Zero-PC bootstrap & `/data/pldmgr/` auto-resolution:** Embedded templates + read-only fallback into `/data/pldmgr/payloads/{local,*,repo}` + native `libSceHttp2` missing-payload sync.

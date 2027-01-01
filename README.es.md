@@ -16,7 +16,7 @@ Lanzador offline dedicado en el menú principal de PS5 (WebKit AppCache) y kit d
    ```text
    https://raw.githubusercontent.com/ThePajaXD/vice-machine/main/pldmgr/payloads.json
    ```
-2. Instala y ejecuta **`ViceMachine_WebKit_v0.5.9.elf`** una vez (o usa `vice-machine-webkit-host.py` desde PC).
+2. Instala y ejecuta **`ViceMachine_WebKit_v0.6.0.elf`** una vez (o usa `vice-machine-webkit-host.py` desde PC).
 3. En la primera instalación, Vice Machine hace todo automáticamente:
    - Crea `/data/vice_machine/` (`config.json`, `payload_sources.json` y los 5 perfiles), `/data/viceFx/ps5-fg-game-graphics.txt` (7 filas quirúrgicas para PS5 Base `1080p→1440p`) y `/data/ps5-vrr-unlock/lfc-takeover` sin sobrescribir archivos existentes.
    - Reutiliza cualquier payload que ya tengas en `/data/pldmgr/payloads/` (solo lectura) y descarga solo los ELFs base faltantes (`ftpsrv`, `kstuff`, `OnionHEN`, `vrr-on`, `ps5-vicefx`, `ps5debug-NG`, `pldmgr`, `vicetuner` y `wheelpad.elf` de `ps5-g29-ffb`) por HTTPS nativo de PS5 (`libSceHttp2`; si estás offline continúa sin fallar).
@@ -44,7 +44,9 @@ Lanzador offline dedicado en el menú principal de PS5 (WebKit AppCache) y kit d
 | **[ThePajaXD/ps5-g29-ffb](https://github.com/ThePajaXD/ps5-g29-ffb)** | **Módulo Oficial de Conducción / FFB** — Logitech G29 Force Feedback 100 Hz, telemetría GTA VI 24 clases, embrague `R1` y panel web `:26452` (Perfil `05`) |
 | **[ThePajaXD/ps5-freesync-vrr-unlock](https://github.com/ThePajaXD/ps5-freesync-vrr-unlock)** | **Módulo VRR / FreeSync LFC** — Estabilizador FreeSync HDMI 2.0(b) (`vrr-on.elf`) usado en los perfiles `01`–`05` |
 
-## Novedades destacadas (`v0.5.9`)
+## Novedades destacadas (`v0.6.0`)
+
+- **Mini-patcher XML nativo (0 RAM residente) y perfiles ultra livianos:** con `"skip_hen": true` en `config.json`, `vice_runner` omite `OnionHEN` (~37 MB / `!3000 ms`), mantiene el ventilador nativo a `70 °C` y aplica tus parches XML activos (validando Title ID + `AppVer` + lectura de verificación vía `mdbg_copyin`) en `< 50 ms` y sale; los perfiles de juego (`01`/`02`/`05`) también eliminan `ps5debug-NG`/`pldmgr` ociosos (`04 Orbis OS` conserva la suite completa y `ACTION:LEONIDA` carga `ps5debug-NG` bajo demanda).
 
 - **UI minimalista de 5 íconos monocromáticos:** incluye modo dedicado **Conducción (`G29 · FFB`)** en SVG inline puro (cero PNG, cero transiciones CSS, mando a `10 Hz` detenido al lanzar y log DOM máx `8` líneas).
 - **Setup sin PC + resolución automática en `/data/pldmgr/`:** plantillas embebidas + fallback de solo lectura a `/data/pldmgr/payloads/{local,*,repo}` + descarga HTTPS nativa (`libSceHttp2`) solo de los ELFs que falten.

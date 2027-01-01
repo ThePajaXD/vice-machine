@@ -155,6 +155,8 @@ def main():
     assert_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), "sha256_final_hex")
     assert_contains(os.path.join(ROOT, "src", "payload_fetcher.c"), '"wheelpad"')
     assert_contains(os.path.join(ROOT, "include", "vmch_proc.h"), "ENOMEM")
+    assert_contains(os.path.join(ROOT, "include", "vmch_xml_patch.h"), "vmch_xml_apply_buffer")
+    assert_contains(os.path.join(ROOT, "src", "vice_runner.c"), "apply_native_xml_patches_if_needed")
     assert_contains(os.path.join(ROOT, "frontend/launcher/app.js"), "visibilitychange")
 
     for pname in (
@@ -167,9 +169,17 @@ def main():
         ppath = os.path.join(profiles_dir, pname)
         assert_contains(ppath, "!5000")
         assert_contains(ppath, "!7000")
-        assert_contains(ppath, "ps5debug-NG.elf")
         assert_contains(ppath, "vrr-on.elf")
-        assert_contains(ppath, "pldmgr.elf")
+
+    # Lean gaming profiles omit unused ps5debug-NG / pldmgr daemons (kept on 04 Orbis OS, and ps5debug on 03 Leonida)
+    for pname in ("01_vicefx_fsr4_lite.txt", "02_vicetuner_40fps.txt", "05_fsr4_g29_wheel.txt"):
+        ppath = os.path.join(profiles_dir, pname)
+        assert_not_contains(ppath, "ps5debug-NG.elf")
+        assert_not_contains(ppath, "pldmgr.elf")
+    assert_not_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "pldmgr.elf")
+    assert_contains(os.path.join(profiles_dir, "03_vicefx_leonida.txt"), "ps5debug-NG.elf")
+    assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "ps5debug-NG.elf")
+    assert_contains(os.path.join(profiles_dir, "04_orbis_clean.txt"), "pldmgr.elf")
 
     # Enforce identical ViceFX Lite @mkdir/@rmdir directive sets across profiles 01, 03, 05
     def vfx_flag_lines(name):

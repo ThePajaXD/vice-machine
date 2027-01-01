@@ -6,10 +6,6 @@ kstuff.elf
 !7000
 OnionHEN.elf
 !3000
-ps5debug-NG.elf
-!1000
 vrr-on.elf
 !1000
 vicetuner.elf
-!1000
-pldmgr.elf

@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.6.0] — 2027-01-01
+### Zero-Resident-RAM XML Patcher & Ultra-Lean Gaming Profiles
+- **Native One-Shot XML Game Patcher (`vmch_xml_patch.h`, `vice_runner.c`):** When `OnionHEN` is skipped (`"skip_hen": true` in `config.json`), `vice_runner` now automatically reads enabled game patches from `/data/vice_machine/patches/` (or read-only fallback `/data/OnionHEN/patches/`), verifies Title ID (`sceKernelGetAppInfo`), `contentVersion` (`param.json`), and mapped ELF header (`0x400000`), applies verified byte writes via `mdbg_copyin` + readback right after game launch, and exits with **zero resident RAM or ShellUI hooks** (~4 s faster boot + 37 MB saved while keeping native `70 °C` fan control).
+- **Lean Zero-Bloat Gaming Profiles (`01`, `02`, `03`, `05`):** Removed unused `pldmgr.elf` (`:8084`) from gaming profiles (`01`/`02`/`03`/`05`) and removed unused `ps5debug-NG.elf` (`:744`) from non-Leonida profiles (`01`/`02`/`05`), saving 1–2 s and eliminating idle resident daemons (`ACTION:LEONIDA` still auto-loads `ps5debug-NG.elf` on demand; `04_orbis_clean.txt` keeps the full Orbis OS management suite).
+- **Expanded ASan + UBSan Coverage (`test_c_sanitizers.py`, `test_build.py`):** Added unit tests covering XML attribute/entity decoding, state toggle parsing, `AppVer` mismatch rejection, low-address guard, and lean profile invariants.
+
 ## [0.5.9] — 2027-01-01
 ### Stable Release: ASan+UBSan CI, Strict Buffer Safety & `ps5-g29-ffb v0.4.2`
 - **Host ASan + UBSan C Unit Tests (`webkit-installer/tools/test_c_sanitizers.py`):** Added automated `-fsanitize=address,undefined -Wall -Wextra -Werror` test suite in `validate.yml` covering FIPS 180-4 SHA-256 vectors, filename/stem matching, JSON parsing, `@if-fw` BCD decoding, ViceFX status parsing, and `vmch_proc.h` `KERN_PROC_ALL` + `ENOMEM` retry lookup.

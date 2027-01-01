@@ -20,6 +20,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <ps5/kernel.h>
+#include <ps5/mdbg.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -37,6 +38,7 @@
 
 #include "vicemachine.h"
 #include "vmch_proc.h"
+#include "vmch_xml_patch.h"
 
 #define VMCH_ELFLDR_PORT 9021
 #define VMCH_FTP_PORT 2121
@@ -98,6 +100,14 @@ typedef struct {
     uint32_t user_id;
 } SceShellUIUtilLaunchByUriParam;
 
+typedef struct {
+    uint32_t app_id;
+    uint64_t unknown1;
+    char title_id[14];
+    char unknown2[0x3c];
+} vmch_app_info_t;
+
+extern int sceKernelGetAppInfo(pid_t pid, vmch_app_info_t *info);
 extern int sceKernelSendNotificationRequest(int device, notify_request_t *request,
                                             size_t size, int unused);
 extern int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
@@ -1496,6 +1506,194 @@ static int wait_for_vicefx_ready(int timeout_sec, int wait_live) {
     return -1;
 }
 
+static char *read_text_file_alloc(const char *path, size_t max_bytes) {
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0 || st.st_size <= 0 || (size_t)st.st_size > max_bytes) {
+        fclose(f);
+        return NULL;
+    }
+    size_t sz = (size_t)st.st_size;
+    char *buf = (char *)malloc(sz + 1);
+    if (!buf) {
+        fclose(f);
+        return NULL;
+    }
+    size_t n = fread(buf, 1, sz, f);
+    fclose(f);
+    buf[n] = '\0';
+    return buf;
+}
+
+static pid_t find_game_pid_by_title(const char *title_id) {
+    if (!title_id || !title_id[0])
+        return -1;
+    pid_t mypid = getpid();
+    size_t buf_size = 0;
+    uint8_t *buf = vmch_sysctl_proc_all(&buf_size);
+    if (!buf)
+        return -1;
+
+    pid_t found = -1;
+    const uint8_t *end = buf + buf_size;
+    for (const uint8_t *ptr = buf; ptr + 4 <= end;) {
+        int ki_structsize = 0;
+        memcpy(&ki_structsize, ptr, sizeof(ki_structsize));
+        if (ki_structsize < 467 || ptr + ki_structsize > end)
+            break;
+        pid_t ki_pid = 0;
+        memcpy(&ki_pid, ptr + 72, sizeof(ki_pid));
+        ptr += ki_structsize;
+
+        if (ki_pid <= 1 || ki_pid == mypid)
+            continue;
+        vmch_app_info_t info;
+        memset(&info, 0, sizeof(info));
+        if (sceKernelGetAppInfo(ki_pid, &info) != 0)
+            continue;
+        info.title_id[sizeof(info.title_id) - 1] = '\0';
+        if (strcmp(info.title_id, title_id) == 0) {
+            found = ki_pid;
+            break;
+        }
+    }
+    free(buf);
+    return found;
+}
+
+static void read_app_content_version(const char *title_id, char *out, size_t out_len) {
+    if (!out || out_len == 0)
+        return;
+    out[0] = '\0';
+    if (!title_id || !is_safe_title_id(title_id))
+        return;
+    static const char *const roots[] = {
+        "/user/appmeta",
+        "/system_data/priv/appmeta"
+    };
+    for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
+        char path[160];
+        int pn = snprintf(path, sizeof(path), "%s/%.16s/param.json", roots[i], title_id);
+        if (pn <= 0 || (size_t)pn >= sizeof(path))
+            continue;
+        char *json = read_text_file_alloc(path, 65536);
+        if (!json)
+            continue;
+        int ok = extract_json_string(json, "contentVersion", out, out_len);
+        free(json);
+        if (ok && out[0])
+            return;
+    }
+}
+
+static int ps5_mdbg_patch_write_cb(void *ctx, uint64_t addr, const uint8_t *bytes, size_t len) {
+    pid_t pid = *(const pid_t *)ctx;
+    if (pid <= 1 || !bytes || len == 0 || len > VMCH_XML_MAX_LINE_BYTES)
+        return -1;
+    uint8_t cur[VMCH_XML_MAX_LINE_BYTES];
+    if (mdbg_copyout(pid, (intptr_t)addr, cur, len) != 0)
+        return -1;
+    if (memcmp(cur, bytes, len) == 0)
+        return 0;
+    if (mdbg_copyin(pid, bytes, (intptr_t)addr, len) != 0)
+        return -1;
+    if (mdbg_copyout(pid, (intptr_t)addr, cur, len) != 0 || memcmp(cur, bytes, len) != 0)
+        return -1;
+    return 0;
+}
+
+/* Lightweight one-shot XML game patcher (0 resident RAM): runs only when
+ * OnionHEN is NOT active, reading /data/vice_machine/patches/ or read-only
+ * /data/OnionHEN/patches/, verifying TitleID + AppVer + mapped ELF header,
+ * applying enabled writes via mdbg_copyin, and exiting cleanly. */
+static void apply_native_xml_patches_if_needed(const char *title_id) {
+    if (!title_id || !is_safe_title_id(title_id))
+        return;
+    if (is_process_running("onionhen")) {
+        run_log_fast("xml_patch skip: OnionHEN active");
+        return;
+    }
+
+    static const char *const patch_roots[] = {
+        VMCH_DATA_DIR "/patches",
+        "/data/OnionHEN/patches"
+    };
+    char *state_json = NULL;
+    char *xml_text = NULL;
+    for (size_t i = 0; i < sizeof(patch_roots) / sizeof(patch_roots[0]); i++) {
+        char st_path[192], xml_path[192];
+        int sn = snprintf(st_path, sizeof(st_path), "%s/state/%.16s.json", patch_roots[i], title_id);
+        int xn = snprintf(xml_path, sizeof(xml_path), "%s/xml/%.16s.xml", patch_roots[i], title_id);
+        if (sn <= 0 || (size_t)sn >= sizeof(st_path) || xn <= 0 || (size_t)xn >= sizeof(xml_path))
+            continue;
+        state_json = read_text_file_alloc(st_path, 65536);
+        xml_text = state_json ? read_text_file_alloc(xml_path, 262144) : NULL;
+        if (state_json && xml_text)
+            break;
+        free(state_json); state_json = NULL;
+        free(xml_text); xml_text = NULL;
+    }
+    if (!state_json || !xml_text) {
+        free(state_json);
+        free(xml_text);
+        return;
+    }
+    if (!strstr(state_json, "true")) {
+        free(state_json);
+        free(xml_text);
+        return;
+    }
+
+    uint64_t t0 = mono_ms();
+    char content_ver[32] = {0};
+    read_app_content_version(title_id, content_ver, sizeof(content_ver));
+
+    /* Raise ucred to AUTHID_DEBUGGER so mdbg_copyout/mdbg_copyin succeed. */
+    const uint64_t authid_dbg = UINT64_C(0x4800000000010003);
+    pid_t self = getpid();
+    if (kernel_get_ucred_authid(self) != authid_dbg) {
+        uint8_t caps[16];
+        memset(caps, 0xff, sizeof(caps));
+        kernel_set_ucred_authid(self, authid_dbg);
+        kernel_set_ucred_caps(self, caps);
+    }
+
+    pid_t game_pid = -1;
+    uint64_t deadline = t0 + 12000ULL;
+    while (mono_ms() < deadline) {
+        pid_t cand = find_game_pid_by_title(title_id);
+        if (cand > 1) {
+            uint8_t elf_hdr[4] = {0};
+            if (mdbg_copyout(cand, (intptr_t)VMCH_XML_MIN_ADDR, elf_hdr, sizeof(elf_hdr)) == 0 &&
+                elf_hdr[0] == 0x7f && elf_hdr[1] == 'E' && elf_hdr[2] == 'L' && elf_hdr[3] == 'F') {
+                game_pid = cand;
+                break;
+            }
+        }
+        usleep(40000);
+    }
+
+    if (game_pid <= 1) {
+        run_log("xml_patch timeout waiting for %s eboot (ver=%s)", title_id, content_ver);
+        free(state_json);
+        free(xml_text);
+        return;
+    }
+
+    VmchXmlPatchStats stats = {0, 0, 0};
+    vmch_xml_apply_buffer(xml_text, state_json, content_ver, ps5_mdbg_patch_write_cb, &game_pid, &stats);
+    uint64_t dt = mono_ms() - t0;
+    run_log("xml_patch title=%s ver=%s pid=%d patches=%d writes=%d failed=%d dt=%llums",
+            title_id, content_ver[0] ? content_ver : "?", (int)game_pid,
+            stats.patches_matched, stats.lines_applied, stats.lines_failed,
+            (unsigned long long)dt);
+
+    free(state_json);
+    free(xml_text);
+}
+
 static void launch_title_uri(const char *title_id) {
     if (!title_id || !title_id[0])
         return;
@@ -1533,7 +1731,10 @@ static void launch_title_uri(const char *title_id) {
             (unsigned long long)dt_user, (unsigned long long)dt_init, (unsigned long long)dt_launch);
     if ((int32_t)app_id <= 0) {
         vmch_notify("Vice Machine: no se pudo abrir %s (0x%08x)", title_id, app_id);
+        return;
     }
+
+    apply_native_xml_patches_if_needed(title_id);
 }
 
 static void trim_line(char *s) {
