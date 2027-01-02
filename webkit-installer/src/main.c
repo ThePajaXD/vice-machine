@@ -79,6 +79,11 @@ static void dismiss_installer_browser_to_home(void) {
 __attribute__((used)) volatile const char vmch_version_sig[] =
     "VMCH_VER:" VMCH_FULL_VERSION;
 
+static void on_installer_term(int sig) {
+    (void)sig;
+    atomic_store(&http_keep_running, 0);
+}
+
 int main(void) {
     struct MHD_Daemon *daemon;
     pid_t pid;
@@ -86,13 +91,15 @@ int main(void) {
     syscall(SYS_thr_set_name, -1, VMCH_THREAD_NAME);
 
     /* Stop any previous Vice Machine installer instance only (never touches
-     * WKAL00001, LITE00001, PMCH00001, or other background services). */
+     * WKAL00001, LITE00001, PMCH00001, or other background services). Try
+     * graceful SIGTERM first before SIGKILL fallback. */
     for (int kill_attempt = 0; kill_attempt < 10 && (pid = find_pid(VMCH_THREAD_NAME)) > 0; kill_attempt++) {
-        if (kill(pid, SIGKILL)) {
-            installer_log("[VMCH] kill failed\n");
+        int sig = (kill_attempt < 3) ? SIGTERM : SIGKILL;
+        if (kill(pid, sig)) {
+            installer_log("[VMCH] kill(%d) failed\n", sig);
             return EXIT_FAILURE;
         }
-        sleep(1);
+        usleep(kill_attempt < 3 ? 250000 : 1000000);
     }
 
     installer_log("[VMCH] Vice Machine WebKit Installer v%s (built %s) on port %d...\n",
@@ -114,7 +121,12 @@ int main(void) {
 
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    signal(SIGTERM, SIG_IGN);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_installer_term;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
 
     unsigned int mhd_flags = MHD_USE_INTERNAL_POLLING_THREAD;
 #ifdef VMCH_DEBUG

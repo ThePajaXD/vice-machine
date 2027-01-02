@@ -66,6 +66,8 @@
 #define VMCH_EVFLAG_ALL_BITS UINT64_MAX
 #define VMCH_VFX_STATUS_PATH "/data/viceFx/ps5-fg-status.txt"
 #define VMCH_VFX_OK_PATH "/data/viceFx/ps5-framegen-logs/ps5-lsfg-ok.txt"
+#define VMCH_QSSR_LOG_PATH "/data/VI-QSSR/payload.log"
+#define VMCH_QSSR_ALT_LOG_PATH "/data/QSSR/payload.log"
 #define VMCH_PLDMGR_PAYLOADS_DIR "/data/pldmgr/payloads"
 #define VMCH_PS5DEBUG_PORT 744
 #define VMCH_KLOG_PORT 3232
@@ -97,6 +99,8 @@ static time_t g_vfx_before_mtime = 0;
 static time_t g_vfx_ok_before_mtime = 0;
 static char g_vfx_before_snap[256] = {0};
 static int g_vfx_snap_taken = 0;
+static off_t g_qssr_log_before_size = 0;
+static int g_qssr_snap_taken = 0;
 
 typedef struct {
     uint32_t size;
@@ -449,23 +453,27 @@ static void quiesce_daemons_for_shutdown(uint64_t state, uint64_t status) {
     static const char *const k_excludes[] = { "kstuff", "sceshell", "scesyscore", "vmch_fan" };
 
     /* Phase 1: stop vrr-on / vrr-lfcd first (releases GPU BAR 0xe0600000 DMAP;
-     * note vrr-on runs with ki_tdname="payload.elf" on FW 13.60). */
+     * note vrr-on runs with ki_tdname="payload.elf" on FW 13.60 and writes its
+     * PID to /data/ps5-vrr-unlock/watch.pid and lfc-active). Allow up to
+     * 1500 ms for SIGTERM baseline restore before SIGKILL fallback. */
     static const char *const k_vrr_names[] = { "vrr-on", "vrr-lfc", "lfcd", "payload.elf" };
     pid_t vrr_pids[8];
     size_t vrr_n = vmch_proc_collect_matching(k_vrr_names, sizeof(k_vrr_names) / sizeof(k_vrr_names[0]),
                                               k_excludes, sizeof(k_excludes) / sizeof(k_excludes[0]),
                                               vrr_pids, sizeof(vrr_pids) / sizeof(vrr_pids[0]));
     add_unique_pid(vrr_pids, &vrr_n, sizeof(vrr_pids) / sizeof(vrr_pids[0]),
-                   read_pid_file_simple("/data/vrr-lfcd.pid"));
+                   read_pid_file_simple("/data/ps5-vrr-unlock/watch.pid"));
+    add_unique_pid(vrr_pids, &vrr_n, sizeof(vrr_pids) / sizeof(vrr_pids[0]),
+                   read_pid_file_simple("/data/ps5-vrr-unlock/lfc-active"));
     int vrr_term = 0, vrr_kill = 0;
-    stop_pid_group(vrr_pids, vrr_n, 600, &vrr_term, &vrr_kill);
+    stop_pid_group(vrr_pids, vrr_n, 1500, &vrr_term, &vrr_kill);
 
     /* Phase 2: stop all non-kstuff homebrew daemons including elfldr.elf
      * (leave kstuff.elf alone so its own ShellCore/FPKG shutdown runs cleanly;
      * leave klogsrv alive when dev_mode=1 for live shutdown klog capture). */
     static const char *const k_daemon_names_prod[] = {
         "vi.qssr", "qssr", "leonida", "vicefx", "mvfg", "vicetuner",
-        "wheelpad", "pldmgr", "ftpsrv", "klogsrv", "ps5debug", "elfldr"
+        "wheelpad", "pldmgr", "ftpsrv", "klogsrv", "klogcap", "ps5debug", "elfldr"
     };
     static const char *const k_daemon_names_dev[] = {
         "vi.qssr", "qssr", "leonida", "vicefx", "mvfg", "vicetuner",
@@ -550,8 +558,12 @@ static void start_fan_watchdog(int target_c, int manage_fan) {
     g_fan_stop = 0;
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    signal(SIGTERM, on_fan_term);
-    signal(SIGINT, on_fan_term);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_fan_term;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
 
     vmch_evflag_t ef_state = -1;
     vmch_evflag_t ef_status = -1;
@@ -1098,6 +1110,8 @@ static int is_safe_flag_path(const char *path) {
 
 static void snapshot_vfx_status(void);
 static int wait_for_vicefx_ready(int timeout_sec, int wait_live);
+static void snapshot_qssr_log(void);
+static int wait_for_qssr_ready(int timeout_sec);
 static void launch_title_uri(const char *title_id);
 
 static void handle_profile_directive(const char *line, int *no_auto_launch,
@@ -1127,13 +1141,29 @@ static void handle_profile_directive(const char *line, int *no_auto_launch,
         if (!*launched_early && launch_title[0]) {
             uint64_t t_snap = mono_ms();
             snapshot_vfx_status();
+            snapshot_qssr_log();
             uint64_t dt_snap = mono_ms() - t_snap;
-            vmch_notify("Vice Machine: abriendo %s (esperando ViceFX)...", launch_title);
+            vmch_notify("Vice Machine: abriendo %s...", launch_title);
             uint64_t dt_notify = mono_ms() - t_snap - dt_snap;
             run_log_fast("launch-now prep snap=%llums notify=%llums",
                          (unsigned long long)dt_snap, (unsigned long long)dt_notify);
             launch_title_uri(launch_title);
             *launched_early = 1;
+        }
+        return;
+    }
+
+    if (strncmp(p, "@wait-qssr", 10) == 0 &&
+        (p[10] == '\0' || isspace((unsigned char)p[10]))) {
+        const char *arg = p + 10;
+        while (*arg && isspace((unsigned char)*arg))
+            arg++;
+        int sec = *arg ? atoi(arg) : 180;
+        int wrc = wait_for_qssr_ready(sec);
+        if (wrc != 0) {
+            if (wrc == -1)
+                vmch_notify_err("Vice Machine: timeout esperando QSSR 3D (post-launch omitido)");
+            *post_aborted = 1;
         }
         return;
     }
@@ -1713,6 +1743,113 @@ static int wait_for_vicefx_ready(int timeout_sec, int wait_live) {
     return -1;
 }
 
+static int is_udp_loopback_bound(uint16_t port);
+
+static const char *resolve_qssr_log_path(void) {
+    struct stat st;
+    if (stat(VMCH_QSSR_LOG_PATH, &st) == 0)
+        return VMCH_QSSR_LOG_PATH;
+    if (stat(VMCH_QSSR_ALT_LOG_PATH, &st) == 0)
+        return VMCH_QSSR_ALT_LOG_PATH;
+    return VMCH_QSSR_LOG_PATH;
+}
+
+static void snapshot_qssr_log(void) {
+    struct stat st;
+    const char *path = resolve_qssr_log_path();
+    g_qssr_log_before_size = (stat(path, &st) == 0 && st.st_size > 0) ? st.st_size : 0;
+    g_qssr_snap_taken = 1;
+}
+
+/* Wait until VI.QSSR activates in live 3D ("QSSR: active") before launching
+ * ps5debug-NG + LeonidaLoader so ps5debug never sits idle/times out across
+ * GTA VI's 25-30s loading screen and Leonida injects directly into story mode. */
+static int wait_for_qssr_ready(int timeout_sec) {
+    if (timeout_sec < 10) timeout_sec = 10;
+    if (timeout_sec > 300) timeout_sec = 300;
+    if (!g_qssr_snap_taken)
+        snapshot_qssr_log();
+
+    if (!is_process_running("VI.QSSR") && !is_udp_loopback_bound(VMCH_VI_QSSR_UDP_PORT)) {
+        run_log("wait-qssr skip: VI.QSSR not active (settling 8s)");
+        usleep(8000000);
+        return 0;
+    }
+
+    const size_t cap = 8192;
+    char *buf = (char *)malloc(cap + 1);
+    if (!buf)
+        return -1;
+
+    int saw_game_running = 0;
+    int game_gone_polls = 0;
+    uint64_t upscaling_ready_ms = 0;
+    uint64_t deadline = mono_ms() + (uint64_t)timeout_sec * 1000ULL;
+
+    run_log("wait-qssr start timeout=%ds before_size=%lld",
+            timeout_sec, (long long)g_qssr_log_before_size);
+
+    while (mono_ms() < deadline) {
+        uint64_t now = mono_ms();
+        int running_app = sceSystemServiceGetAppIdOfRunningBigApp();
+        if (running_app > 0) {
+            saw_game_running = 1;
+            game_gone_polls = 0;
+        } else if (saw_game_running) {
+            game_gone_polls++;
+            if (game_gone_polls >= 4) {
+                run_log("wait-qssr abort: game exited before ready");
+                free(buf);
+                return -2;
+            }
+        }
+
+        const char *path = resolve_qssr_log_path();
+        struct stat st;
+        if (stat(path, &st) == 0 && st.st_size > 0) {
+            off_t scan_off = (st.st_size < g_qssr_log_before_size) ? 0 : g_qssr_log_before_size;
+            if (st.st_size > scan_off) {
+                off_t delta = st.st_size - scan_off;
+                if ((size_t)delta > cap) {
+                    scan_off = st.st_size - (off_t)cap;
+                    delta = (off_t)cap;
+                }
+                FILE *f = fopen(path, "rb");
+                if (f) {
+                    if (scan_off > 0)
+                        (void)fseeko(f, scan_off, SEEK_SET);
+                    size_t n = fread(buf, 1, (size_t)delta, f);
+                    fclose(f);
+                    buf[n] = '\0';
+
+                    if (strstr(buf, "QSSR: active") != NULL) {
+                        run_log("wait-qssr ready: QSSR active (settling 3s)");
+                        free(buf);
+                        usleep(3000000);
+                        return 0;
+                    }
+                    if (upscaling_ready_ms == 0 &&
+                        strstr(buf, "Display > Upscaling ready") != NULL) {
+                        upscaling_ready_ms = now;
+                        run_log("wait-qssr: upscaling menu ready, waiting for 3D QSSR active...");
+                    }
+                    if (upscaling_ready_ms > 0 && (now - upscaling_ready_ms) >= 25000ULL) {
+                        run_log("wait-qssr ready via fallback (upscaling ready +25s, settling 3s)");
+                        free(buf);
+                        usleep(3000000);
+                        return 0;
+                    }
+                }
+            }
+        }
+        usleep(500000);
+    }
+
+    free(buf);
+    run_log("wait-qssr timeout after %ds", timeout_sec);
+    return -1;
+}
+
 static char *read_text_file_alloc(const char *path, size_t max_bytes) {
     FILE *f = fopen(path, "rb");
     if (!f)
@@ -2047,6 +2184,8 @@ static int sanitize_leonida_settings_for_qssr(const char *settings_path) {
         return -1;
     }
     int ok = (fwrite(out, 1, out_len, f) == out_len);
+    if (ok && (fflush(f) != 0 || fsync(fileno(f)) != 0))
+        ok = 0;
     if (fclose(f) != 0)
         ok = 0;
     free(out);
@@ -2578,15 +2717,14 @@ int main(void) {
             return 1;
         }
         /* Guard against 0x8f6b000 / FSR4-compile collision right after ACTION:RESTART_GAME:
-         * verify ViceFX is actually alive (valid PID or live proc), then accept status
-         * from the current session without falsely timing out when idle >30s. */
-        pid_t vfx_pid = -1;
-        time_t vfx_start_sec = 0;
-        time_t vfx_pid_mtime = 0;
-        int have_pid = read_vfx_pid_file(&vfx_pid, &vfx_start_sec, &vfx_pid_mtime);
-        int vfx_alive = (have_pid && vfx_pid > 0 && (kill(vfx_pid, 0) == 0 || errno == EPERM)) ||
-                        is_process_running("vicefx") || is_process_running("mvfg");
+         * verify ViceFX is actually alive via live process name (never raw kill(pid,0)
+         * on a stale PID file, which false-positives when leonida-ee reuses that PID). */
+        int vfx_alive = is_process_running("vicefx") || is_process_running("mvfg");
         if (sceSystemServiceGetAppIdOfRunningBigApp() > 0 && vfx_alive) {
+            pid_t vfx_pid = -1;
+            time_t vfx_start_sec = 0;
+            time_t vfx_pid_mtime = 0;
+            (void)read_vfx_pid_file(&vfx_pid, &vfx_start_sec, &vfx_pid_mtime);
             time_t vfx_mtime = 0;
             char st_buf[256];
             int have_st = read_vfx_status_snap(&vfx_mtime, st_buf, sizeof(st_buf));
@@ -3039,7 +3177,9 @@ int main(void) {
 
         if (fail_count == 0 && !post_aborted) {
             if (launched_early) {
-                vmch_notify("Vice Machine listo (%d payloads)\nViceFX + servicios activos", ok_count);
+                vmch_notify("Vice Machine listo (%d payloads)\n%s",
+                            ok_count,
+                            has_vicefx ? "ViceFX + servicios activos" : "QSSR + servicios activos");
             } else if (!no_auto_launch && launch_title[0]) {
                 vmch_notify("Vice Machine listo (%d payloads)\nAbriendo %s...", ok_count, launch_title);
             } else {

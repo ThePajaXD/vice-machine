@@ -2,6 +2,12 @@
 
 All notable changes to **Vice Machine (`VMCH00001`)** are documented in this file.
 
+## [0.7.2] — 2027-01-02
+### Reliable QSSR + Leonida Injection (`# @wait-qssr`) + Stale-PID Guard Fix + Atomic I/O Hardening
+- **New `# @wait-qssr` Directive (`vice_runner.c`, `03_qssr_leonida_mod.txt`):** Waits for `VI.QSSR` to log `"QSSR: active"` in `/data/VI-QSSR/payload.log` (+3 s settle, with 25 s post-menu fallback if QSSR is off) before loading `ps5debug-NG.elf` + `LeonidaLoader_v0.8.elf`, eliminating `exit 13` (`lost the connection to ps5debug`) during GTA VI's loading screen and injecting Leonida directly into Story Mode in ~2 s.
+- **Fixed `ACTION:LEONIDA` Stale ViceFX PID Reuse Bug (`vice_runner.c`):** Stopped trusting raw `kill(vfx_pid, 0)` on `/data/viceFx/ps5-fg-auto.pid` (which false-positived when `leonida-ee.elf` reused the old PID on QSSR sessions and caused a 45 s abort); now checks live process names (`vicefx`/`mvfg`) only.
+- **Stability & Atomic Storage Hardening (`vice_runner.c`, `http_server.c`, `main.c`, `payload_fetcher.c`):** Added `fflush`+`fsync`+atomic `.part` renames across icon/bootstrap/settings/payload downloads, moved 16 KiB `payload_sources.json` buffer off the stack to the heap, added graceful `SIGTERM` handling in the installer, and extended `vrr-on` shutdown wait to 1500 ms using `/data/ps5-vrr-unlock/{watch.pid,lfc-active}`.
+
 ## [0.7.1] — 2027-01-01
 ### Real-Hardware `/dev/klog` Fix: Shutdown Supervisor 32-Bit State Mask + `elfldr`/`payload.elf` Teardown
 - **Fixed `SceSystemStateMgrInfo` 32-Bit Mask (`vice_runner.c`):** Live FW `13.60` `/dev/klog` capture revealed `SceSystemStateMgrInfo` carries a high counter bit (`0x100000064` for `state=100` `SHUTDOWN_ON_GOING`) while `status=0x4080004` does not always set `0x200` at the start of reboot. Masking `(state & 0xffffffffULL) == 100` triggers teardown immediately — a full ~5 s before `sceUmdReboot(0)`.

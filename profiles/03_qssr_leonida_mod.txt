@@ -1,7 +1,7 @@
 # Vice Machine (VMCH00001) — Profile 03: QSSR + Leonida Mod Loader (@leonida)
 # Pairs clean QSSR + Leonida EE v3.4.0 with external @leonida mod loader (e.g. LeonidaLoader_v0.8.elf).
-# Launches GTA VI first so VI.QSSR + leonida-ee + qssr_gfx_trim settle cleanly, then loads ps5debug-NG
-# and the configured @leonida payload.
+# Launches GTA VI first and waits until VI.QSSR activates in 3D (@wait-qssr) before loading
+# ps5debug-NG and @leonida so ps5debug never drops during the loading screen.
 ftpsrv.elf
 !5000
 kstuff.elf
@@ -13,8 +13,9 @@ vrr-on.elf
 leonida-ee.elf
 !1000
 VI.QSSR.elf
+!1000
 # @launch-now PPSA38500
-!8000
+# @wait-qssr 180
 ps5debug-NG.elf
 !1000
 # @leonida

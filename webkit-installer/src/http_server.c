@@ -74,17 +74,27 @@ static void apply_custom_icon_if_present(void) {
     if (!buf)
         return;
 
-    FILE *out = fopen(dst_path, "wb");
-    if (!out) {
-        installer_log("[VMCH] Failed to open %s for custom icon\n", dst_path);
+    char part_path[384];
+    int pn = snprintf(part_path, sizeof(part_path), "%s.part", dst_path);
+    if (pn <= 0 || (size_t)pn >= sizeof(part_path)) {
         free(buf);
         return;
     }
-    int wrote_ok = (fwrite(buf, 1, icon_size, out) == icon_size);
-    fclose(out);
+
+    FILE *out = fopen(part_path, "wb");
+    if (!out) {
+        installer_log("[VMCH] Failed to open %s for custom icon\n", part_path);
+        free(buf);
+        return;
+    }
+    int wrote_ok = (fwrite(buf, 1, icon_size, out) == icon_size) &&
+                   (fflush(out) == 0) && (fsync(fileno(out)) == 0);
+    if (fclose(out) != 0)
+        wrote_ok = 0;
     free(buf);
-    if (!wrote_ok) {
-        installer_log("[VMCH] Short write applying custom icon to %s\n", dst_path);
+    if (!wrote_ok || rename(part_path, dst_path) != 0) {
+        unlink(part_path);
+        installer_log("[VMCH] Failed atomic write applying custom icon to %s\n", dst_path);
         return;
     }
 
@@ -140,8 +150,9 @@ static void bootstrap_file_if_missing(const char *reg_path, const char *dst_path
     FILE *out = fopen(part_path, "wb");
     if (out) {
         size_t wrote = fwrite(buf, 1, len, out);
+        int sync_ok = (wrote == len) && (fflush(out) == 0) && (fsync(fileno(out)) == 0);
         int close_rc = fclose(out);
-        if (wrote == len && close_rc == 0 && rename(part_path, dst_path) == 0) {
+        if (sync_ok && close_rc == 0 && rename(part_path, dst_path) == 0) {
             installer_log("[VMCH] Bootstrapped %s (%zu bytes)\n", dst_path, len);
         } else {
             unlink(part_path);

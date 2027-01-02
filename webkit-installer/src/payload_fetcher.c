@@ -380,41 +380,46 @@ static size_t load_payload_sources(PayloadSource *out, size_t max_items) {
     snprintf(cfg_path, sizeof(cfg_path), "%s/payload_sources.json", VMCH_DATA_DIR);
     FILE *f = fopen(cfg_path, "rb");
     if (f) {
-        char buf[16384];
-        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        char *buf = malloc(16384);
+        size_t n = buf ? fread(buf, 1, 16384 - 1, f) : 0;
         fclose(f);
-        buf[n] = '\0';
+        if (buf) {
+            buf[n] = '\0';
 
-        const char *arr = strstr(buf, "\"payloads\"");
-        if (arr) {
-            size_t count = 0;
-            const char *cur = strchr(arr, '[');
-            while (cur && count < max_items) {
-                const char *obj = strchr(cur, '{');
-                if (!obj) break;
-                const char *obj_end = strchr(obj, '}');
-                if (!obj_end) break;
-                char name[96] = {0};
-                char url[384] = {0};
-                char sha[65] = {0};
-                if (parse_json_field_in_range(obj, obj_end, "name", name, sizeof(name)) &&
-                    parse_json_field_in_range(obj, obj_end, "url", url, sizeof(url)) &&
-                    is_safe_name_local(name) &&
-                    strncmp(url, "https://", 8) == 0) {
-                    snprintf(out[count].name, sizeof(out[count].name), "%s", name);
-                    snprintf(out[count].url, sizeof(out[count].url), "%s", url);
-                    if (parse_json_field_in_range(obj, obj_end, "sha256", sha, sizeof(sha)) &&
-                        is_valid_sha256_hex(sha)) {
-                        snprintf(out[count].sha256, sizeof(out[count].sha256), "%s", sha);
-                    } else {
-                        out[count].sha256[0] = '\0';
+            const char *arr = strstr(buf, "\"payloads\"");
+            if (arr) {
+                size_t count = 0;
+                const char *cur = strchr(arr, '[');
+                while (cur && count < max_items) {
+                    const char *obj = strchr(cur, '{');
+                    if (!obj) break;
+                    const char *obj_end = strchr(obj, '}');
+                    if (!obj_end) break;
+                    char name[96] = {0};
+                    char url[384] = {0};
+                    char sha[65] = {0};
+                    if (parse_json_field_in_range(obj, obj_end, "name", name, sizeof(name)) &&
+                        parse_json_field_in_range(obj, obj_end, "url", url, sizeof(url)) &&
+                        is_safe_name_local(name) &&
+                        strncmp(url, "https://", 8) == 0) {
+                        snprintf(out[count].name, sizeof(out[count].name), "%s", name);
+                        snprintf(out[count].url, sizeof(out[count].url), "%s", url);
+                        if (parse_json_field_in_range(obj, obj_end, "sha256", sha, sizeof(sha)) &&
+                            is_valid_sha256_hex(sha)) {
+                            snprintf(out[count].sha256, sizeof(out[count].sha256), "%s", sha);
+                        } else {
+                            out[count].sha256[0] = '\0';
+                        }
+                        count++;
                     }
-                    count++;
+                    cur = obj_end + 1;
                 }
-                cur = obj_end + 1;
+                if (count > 0) {
+                    free(buf);
+                    return count;
+                }
             }
-            if (count > 0)
-                return count;
+            free(buf);
         }
     }
 
@@ -509,6 +514,9 @@ static int download_url_to_file(int http_ctx, int tmpl_id, const char *url, cons
     }
 
     free(buf);
+    if (read_rc >= 0 && (fflush(out) != 0 || fsync(fileno(out)) != 0)) {
+        read_rc = -EIO;
+    }
     if (fclose(out) != 0 && read_rc >= 0) {
         read_rc = -EIO;
     }
